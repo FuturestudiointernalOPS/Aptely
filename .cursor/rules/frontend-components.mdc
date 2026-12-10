@@ -1,0 +1,38 @@
+---
+description: Conventions React/Next et design system Aptely (DESIGN.md) pour les composants et pages du FrontEnd
+globs: FrontEnd/src/**/*.tsx
+alwaysApply: false
+---
+
+# Composants FrontEnd Aptely
+
+Référence complète : `DESIGN.md` (racine). Résumé opérationnel :
+
+## Couleurs et surfaces — uniquement via variables CSS
+```tsx
+// ✅
+className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl text-[var(--text-primary)]"
+// ❌ couleurs Tailwind/hex en dur
+className="bg-gray-900 text-white" style={{ color: "#FF6B00" }}
+```
+Exception : badges de statut `bg-emerald-400/10 text-emerald-400 border border-emerald-400/20` (idem red/amber).
+
+- Bouton primaire : `bg-[var(--accent)] text-white rounded-xl px-4 py-2 text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-50`
+- Bouton secondaire : `border border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text-primary)] rounded-xl px-4 py-2 text-sm font-semibold hover:bg-[var(--bg-surface)] transition-colors`
+- Input : `w-full px-3 py-2.5 rounded-xl bg-[var(--bg-raised)] border border-[var(--border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]/40`
+- Titre de page `text-2xl font-bold` max ; jamais `font-black` ni > `text-3xl` dans l'app.
+
+## Interdits (« AI smell »)
+Glassmorphisme (`backdrop-blur` décoratif), texte en dégradé, orbs/blobs flous, grilles de hero-metrics, `border-l-4` colorée, `transition-all` sur du layout.
+
+## Données, routes, textes
+- Routes : `ROUTES.*` de `@/lib/routes` + `localizePath(path, locale)` ; jamais de chaîne `"/company/..."` en dur.
+- API : fonctions de `@/lib/api` ou `apiFetch(API.x, "HR", {...})` ; vérifier avec `isApiSuccess(res)`.
+- Textes : `t(locale, "cle", "Fallback")` (voir règle i18n). Statuts/enums : toujours mappés via `t()`.
+- Dates : `toLocaleDateString(locale === "fr" ? "fr-FR" : "en-US")`.
+
+## Structure
+- `"use client"` pour les composants avec état ; composants en PascalCase (`MonComposant.tsx`), colocalisés avec la page s'ils sont spécifiques.
+- Réutiliser `src/components/ui/*` (`Modal`, `Toast`, `EmptyState`, `ErrorState`, `Skeleton`, `SlideOverDrawer`, `FormField`, `PageHeader`) avant d'en créer.
+- Gérer loading / error / empty ; désactiver les boutons quand l'action est impossible ; afficher les erreurs **dans** la modale active.
+- Icônes : `lucide-react`. Mobile-first (375px), `min-w-0` sur les enfants flex.

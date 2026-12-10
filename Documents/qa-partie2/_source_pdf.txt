@@ -1,0 +1,549 @@
+APTELY
+End-to-End Application Registration and Recruitment
+Testing
+1. Purpose
+
+The purpose of this exercise is to test the Aptely platform from beginning to end using
+different user accounts.
+
+The objective is to verify that each user type can perform its expected activities and that
+information flows correctly between Super Admin, Enterprises, HR users, and Talents.
+
+The test will establish whether:
+
+   ●​ Super Admin can oversee enterprises and users across the platform.
+   ●​ Enterprise records correctly reflect their users, employees, and HR members.
+   ●​ HR users can manage enterprise members, create job postings, and schedule
+      meetings.
+   ●​ Talents can register, complete their professional profiles, upload CVs, add
+      portfolios and LinkedIn profiles, and apply for jobs.
+   ●​ Job applications are correctly routed to the relevant enterprise and HR users.
+   ●​ Application statuses and user information remain consistent across the platform.
+   ●​ Access permissions and relationships between enterprises, HR users, jobs, and
+      Talents work as expected.
+
+This is an end-to-end validation exercise, not a request to rebuild the application. The
+existing implementation must be tested to establish what works, what fails, and what
+needs attention.
+
+
+
+
+2. User Roles and Testing Scope
+The testing exercise will cover four main user perspectives.
+
+
+ User Role     Primary Responsibility                What We Need to Validate
+Super        Platform-wide               Visibility of enterprises, users, enterprise
+Admin        administration              statistics, HR users, employees, and candidates
+
+
+
+Enterprise   Organisation-level          Visibility of its own organisation and relevant
+             access                      users
+
+
+
+HR           Recruitment and team        Managing enterprise members, creating job
+             management                  postings, scheduling meetings, and reviewing
+                                         candidates
+
+
+
+Talent       Professional profile and    Profile completion, CV and portfolio
+             job applications            management, LinkedIn details, and job
+                                         applications
+
+
+The test must confirm that each role sees the appropriate information without gaining
+unauthorised access to another enterprise's private information.
+
+If Enterprise and HR are represented by the same account type or workspace in the
+existing implementation, document the actual structure rather than assuming they are
+separate roles.
+
+
+
+
+3. Test Scenario One: Super Admin
+Objective
+Verify that Super Admin can oversee enterprises and users across the platform and
+access the relevant enterprise and user information.
+
+Steps
+
+   1.​ Log in using a Super Admin account.
+   2.​ Navigate to the enterprise management area.
+   3.​ Confirm that all registered enterprises are visible.
+   4.​ Open an enterprise's details.
+Expected Result
+
+HR should be able to schedule a meeting using the available functionality.
+
+The meeting details should persist and be displayed consistently to the authorised
+participants.
+
+Evidence to Capture
+
+   ●​   Meeting creation form.
+   ●​   Meeting confirmation.
+   ●​   Meeting details.
+   ●​   Relevant calendar or meeting list.
+
+
+
+
+5. Test Scenario Three: Talent Registration
+and Profile Completion
+Objective
+Verify that a Talent can register or log in, complete a professional profile, and prepare the
+information required to apply for jobs.
+
+Steps
+
+   1.​ Open the Talent registration or login page.
+   2.​ Register a new Talent account or log in using an existing test account.
+   3.​ Complete all required personal information.
+   4.​ Complete the professional profile.
+   5.​ Enter relevant skills and qualifications.
+   6.​ Add work experience.
+   7.​ Add portfolio information or portfolio links.
+   8.​ Upload a CV or résumé.
+   9.​ Add a LinkedIn profile URL.
+   10.​Save the changes.
+   11.​Navigate away from the profile.
+   12.​Return to the profile.
+   13.​Confirm that the information has been saved.
+   14.​Verify that uploaded files and portfolio links are accessible as intended.
+  15.​Check whether the profile displays a completion status or readiness indicator, if
+      that feature exists.
+
+Information to Verify
+
+     Information                                What to Check
+
+
+
+Personal details        Information is saved and displayed correctly
+
+
+
+Contact details         Required fields and validation work correctly
+
+
+
+Professional            Saved information persists
+summary
+
+
+
+Skills and              Entries are saved correctly
+qualifications
+
+
+
+Work experience         Details remain associated with the Talent
+
+
+
+Portfolio               Links or uploaded materials are accessible
+
+
+
+CV or résumé            Upload succeeds and the correct file is associated with the
+                        account
+
+
+
+LinkedIn profile        URL is saved and displayed correctly
+
+
+
+Profile status          Completion or readiness indicator is accurate, if supported
+
+
+
+Expected Result
+The Talent should be able to create and maintain a professional profile.
+
+Information should persist after navigating away and returning. Uploaded documents and
+portfolio links should remain associated with the correct Talent account.
+
+Required fields and validation rules should behave as designed.
+
+Evidence to Capture
+
+   ●​   Talent registration or login.
+   ●​   Completed professional profile.
+   ●​   Skills and experience.
+   ●​   Portfolio section.
+   ●​   CV upload.
+   ●​   LinkedIn profile.
+   ●​   Profile completion status, if available.
+
+
+
+
+6. Test Scenario Four: Talent Applies for a
+Job
+Objective
+Validate the recruitment journey from the Talent's perspective and confirm that the
+application is correctly associated with the Talent, job posting, and recruiting enterprise.
+
+Steps
+
+   1.​ Log in as the Talent whose profile was completed in Scenario Three.
+   2.​ Navigate to the available jobs section.
+   3.​ Find the job published by the test enterprise.
+   4.​ Open the job details.
+   5.​ Review the job description, qualifications, and requirements.
+   6.​ Select the application option.
+   7.​ Complete any additional application fields.
+   8.​ Attach or confirm the required CV and other supporting information.
+   9.​ Submit the application.
+   10.​Record the confirmation or application reference displayed by the system.
+   11.​Navigate to the Talent's applications area, if available.
+   12.​Confirm that the application appears in the application history.
+   13.​Open the application details.
+   14.​Record its initial status.
+   15.​Refresh the page or log out and back in.
+   16.​Confirm that the application remains available and its information is preserved.
+
+Expected Result
+
+The Talent should be able to apply for an eligible job.
+
+The application must be associated with:
+
+   ●​   The correct Talent.
+   ●​   The correct job posting.
+   ●​   The enterprise that published the job.
+   ●​   The relevant recruitment workflow.
+
+The application should be recorded once, with the correct initial status.
+
+The system should provide appropriate confirmation when submission succeeds.
+
+Evidence to Capture
+
+   ●​   Job details.
+   ●​   Application form.
+   ●​   Submitted application confirmation.
+   ●​   Application reference, if available.
+   ●​   Talent's application history.
+   ●​   Application status.
+
+
+
+
+7. Test Scenario Five: HR Receives and
+Processes the Application
+Objective
+Verify that the application submitted by the Talent is correctly routed to the recruiting
+enterprise and made available to its authorised HR users.
+
+Steps
+
+   1.​ Log out of the Talent account.
+8. Cross-Role Data Consistency Checks
+After completing the individual scenarios, verify the relationships across the platform.
+
+
+   Information         Where It Is Created or           Where It Should Be Verified
+                            Updated
+
+
+
+ Enterprise         Enterprise registration or    Super Admin enterprise list and
+ record             administration                enterprise details
+
+
+
+ Enterprise         HR member management or       Enterprise member list and Super
+ members            invitations                   Admin user management
+
+
+
+ HR user            Enterprise assignment or      Enterprise details and HR workspace
+ relationship       invitation
+
+
+
+ Job posting        HR workspace                  Enterprise job list and Talent job
+                                                  listings
+
+
+
+ Talent profile     Talent profile                Talent account and authorised HR
+                                                  application view
+
+
+
+ CV and portfolio   Talent profile                Talent profile and relevant application
+                                                  view
+
+
+
+ Job application    Talent application workflow   Talent application history and HR
+                                                  applicant list
+ Application       Recruitment workflow           HR application details and Talent
+ status                                           application history
+
+
+
+ Meeting           HR scheduling workflow         Relevant meeting list or calendar
+
+
+For each item, confirm that the information is:
+
+   1.​ Saved successfully.
+   2.​ Associated with the correct entity or user.
+   3.​ Displayed in the relevant interfaces.
+   4.​ Accessible only to users with the appropriate permissions.
+   5.​ Preserved after refreshing the page or logging out and back in.
+
+Where applicable, compare the displayed counts with the underlying records to identify
+inconsistencies.
+
+
+
+
+9. Access Control and Enterprise Isolation
+This check is essential because Aptely connects multiple enterprises, HR users, and
+Talents.
+
+
+Steps
+   1.​ Create or identify two test enterprises.
+   2.​ Confirm that each enterprise has its own HR user.
+   3.​ Create a test job under the first enterprise.
+   4.​ Submit a Talent application to that job.
+   5.​ Log in as HR for the first enterprise and verify access to the application.
+   6.​ Log in as HR for the second enterprise.
+   7.​ Check whether the second HR user can access the first enterprise's private
+       recruitment information.
+   8.​ Attempt to access relevant records through the available user interface.
+   9.​ Where authorised testing methods are available, verify that direct access to
+       another enterprise's records is also restricted.
+   10.​Log in as Super Admin and confirm the expected platform-wide visibility.
+
+Expected Result
+   ●​ Super Admin can access platform-wide information within the intended
+      permission scope.
+   ●​ Each enterprise can access its own organisational information.
+   ●​ HR users can access recruitment records they are authorised to manage.
+   ●​ HR users from unrelated enterprises cannot access another enterprise's private
+      applicant information without explicit permission.
+   ●​ Talents can access their own profiles and applications.
+   ●​ Users cannot gain additional access merely by changing a URL or manipulating a
+      record identifier.
+
+Record any unexpected access as a security finding.
+
+
+
+
+10. End-to-End Acceptance Criteria
+The test is successful when the following conditions have been verified.
+
+Super Admin
+
+   ●​   Super Admin can view all registered enterprises.
+   ●​   Super Admin can view platform users within the intended permission scope.
+   ●​   Enterprise details show accurate user and employee information.
+   ●​   HR users are associated with the correct enterprise.
+   ●​   Candidate or Talent records are accessible as intended.
+
+Enterprise and HR
+
+   ●​   Enterprise users can access the appropriate organisational information.
+   ●​   HR can add or invite enterprise members.
+   ●​   Invited members can complete the expected account activation process.
+   ●​   Enterprise member relationships are correct.
+   ●​   HR can create and publish a job posting.
+   ●​   Published jobs appear to eligible Talents.
+   ●​   HR can schedule and view meetings.
+   ●​   Meeting information is associated with the correct participants.
+
+Talent
+
+   ●​   Talent can register or log in successfully.
+   ●​   Talent can complete and save a professional profile.
+   ●​   Talent can add portfolio information.
+   ●​   Talent can upload and access a CV or résumé.
+   ●​   Talent can add a LinkedIn profile.
+   ●​   Talent can apply for an eligible job.
+   ●​   The application appears in the Talent's application history.
+   ●​   The application remains available after refreshing or signing in again.
+
+Recruitment Workflow
+
+   ●​   HR can see applications submitted to its authorised job postings.
+   ●​   Applications are associated with the correct Talent and job.
+   ●​   Application information is available as intended.
+   ●​   HR can perform the recruitment actions supported by the platform.
+   ●​   Application status changes persist.
+   ●​   Application status is consistent across the relevant HR and Talent views.
+   ●​   Configured notifications behave as expected.
+
+Security and Data Consistency
+
+   ●​   Enterprise user counts are accurate.
+   ●​   Employees and HR users are associated with the correct enterprise.
+   ●​   Super Admin has the expected platform-wide visibility.
+   ●​   HR users cannot access unauthorised enterprise data.
+   ●​   Talents cannot access another Talent's private information.
+   ●​   Uploaded files and application records are associated with the correct users.
+   ●​   Information remains consistent across the relevant interfaces.
+
+A feature should only be marked as passed after it has been tested. A missing feature,
+inaccessible workflow, or uncertain result must not be treated as a successful test.
+
+
+
+
+11. Test Results and Defect Log
+For every failed, blocked, or uncertain test, record the following.
+
+
+        Field                      Description
+
+
+
+ Test ID           Unique identifier for the test
+User Role       Super Admin, Enterprise, HR, or Talent
+
+
+
+Feature         Feature being tested
+
+
+
+Steps           Actions taken to reproduce the issue
+Performed
+
+
+
+Expected        What should happen
+Result
+
+
+
+Actual Result   What happened
+
+
+
+Status          Pass, Fail, Blocked, or Not Implemented
+
+
+
+Evidence        Screenshot, error message, or relevant
+                record
+
+
+
+Severity        Critical, High, Medium, or Low
+
+
+
+Notes           Additional observations
+
+
+
+Status Definitions
+
+  ●​ Pass: The feature works as expected and the result has been verified.
+  ●​ Fail: The feature exists but does not behave as expected.
+  ●​ Blocked: The test cannot be completed because of a dependency, access issue,
+     configuration problem, or another blocker.
+  ●​ Not Implemented: The required functionality does not appear to exist in the
+     current application.
+  ●​ Needs Investigation: The observed behaviour is unclear and requires further
+     examination before a conclusion can be reached.
+Do not classify a feature as broken solely because it is not where expected. First
+establish whether it exists elsewhere, is restricted by permissions, requires
+configuration, or has not been implemented.
+
+
+
+
+12. Final Testing Report
+At the end of the exercise, produce a report containing the following sections.
+
+
+A. Overall Result
+Summarise whether the end-to-end Aptely registration and recruitment workflow works.
+
+
+B. Successful Tests
+List the features that were tested and verified to work.
+
+
+C. Failed Tests
+List the features that do not work as expected, with the steps required to reproduce each
+issue.
+
+
+D. Blocked Tests
+Identify tests that could not be completed and explain the reason.
+
+
+E. Missing Features
+Identify required functionality that does not appear to exist in the current implementation.
+
+Distinguish genuinely missing features from functionality that exists but is inaccessible
+because of permissions or configuration.
+
+
+F. Data Relationship Issues
+Report any incorrect or missing relationships between:
+
+   ●​ Enterprises and users.
+   ●​   Enterprises and HR members.
+   ●​   HR users and job postings.
+   ●​   Talents and professional profiles.
+   ●​   Talents and applications.
+   ●​   Applications and job postings.
+   ●​   Meetings and participants.
+
+
+G. Permission and Security Issues
+Report any information that is visible to the wrong users or inaccessible to authorised
+users.
+
+
+H. Application Routing Issues
+Identify any applications that fail to appear in the correct HR or Talent interfaces, are
+associated with the wrong enterprise, or have inconsistent statuses.
+
+
+I. Recommended Fixes
+Provide a prioritised list of corrective actions, supported by evidence.
+
+For each recommendation, specify the affected feature, observed problem, expected
+behaviour, and likely area of the application requiring investigation.
+
+
+
+
+13. Final Instructions to the Testing Team
+Test the existing Aptely application as real users would, switching between the relevant
+test accounts to complete the entire journey.
+
+Follow the process from Super Admin oversight through enterprise and HR setup, Talent
+registration, job application, and HR review.
+
+Use test accounts and test data. Avoid modifying or deleting real user records during the
+exercise.
+
+Do not rebuild the application or change business logic simply to make a test pass. If a
+feature fails, investigate the cause and document the evidence before proposing a
+solution.
+Do not assume that a feature works because a button is visible or a page loads. Verify the
+underlying result—for example, whether a member was actually added, a job was
+published, an application was saved, or an application status was updated.
+
+The primary objective is to establish the actual state of Aptely's registration and
+recruitment workflow, validate the data flow between all user roles, and identify exactly
+what needs to be fixed.
+

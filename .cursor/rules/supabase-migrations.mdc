@@ -1,0 +1,34 @@
+---
+description: Convention de nommage et procédure d'application des migrations Supabase (Backend/supabase/migrations)
+globs: Backend/supabase/**/*.sql
+alwaysApply: false
+---
+
+# Migrations Supabase
+
+## Nommage
+- `Backend/supabase/migrations/NNN_snake_case_description.sql`, numéro sur 3 chiffres.
+- Prendre **le plus grand numéro existant + 1** (`ls Backend/supabase/migrations | tail -1`, dernier connu : `144_invitation_token_hash_expires.sql`).
+- Ne pas réutiliser un numéro : des doublons existent déjà (029, 033, 045, 050, 075, plus `068b`) et ne doivent pas être imités ni renommés.
+- Ne jamais modifier une migration déjà appliquée ; créer une nouvelle migration.
+
+## Contenu
+- En-tête de commentaire comme les migrations existantes :
+```sql
+-- =============================================================================
+-- 145_ma_migration.sql
+-- Pourquoi : … (impact, rétrocompatibilité)
+-- =============================================================================
+```
+- **Idempotente** : `ADD COLUMN IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `CREATE OR REPLACE FUNCTION`, `DROP POLICY IF EXISTS` avant `CREATE POLICY`. Attention : `ADD CONSTRAINT` n'a pas de `IF NOT EXISTS` (cas de la 140) → l'envelopper dans un bloc `DO $$ … $$` qui teste `pg_constraint`.
+- **Additive uniquement** : pas de `DROP COLUMN/TABLE` sur l'existant, pas de suppression de valeurs d'enum.
+- Backfill explicite des lignes existantes avant un `SET NOT NULL`.
+- Nouvelle table : `ENABLE ROW LEVEL SECURITY` + policies (filet de sécurité, même si l'API utilise la service role).
+- `069_drop_profiles_role.sql` est **DEFERRED** : ne jamais l'appliquer ni s'en inspirer.
+
+## Application (manuelle)
+- Aucun script ni CLI Supabase n'est configuré dans le repo ; l'agent n'a pas d'accès SQL direct.
+- Procédure : l'utilisateur colle le SQL dans le **SQL Editor** du dashboard Supabase, dans l'ordre des numéros (exemple : `erreurs/appliquer-migrations-140-a-144.sql`).
+- Déployer la migration **avant** le code qui lit/écrit les nouvelles colonnes.
+- Symptôme d'une migration manquante : `Could not find the 'x' column … in the schema cache` ou erreur 500 sur insert (erreurs/02, /11).
+- Toujours signaler à l'utilisateur, en fin de tâche, les migrations à appliquer.

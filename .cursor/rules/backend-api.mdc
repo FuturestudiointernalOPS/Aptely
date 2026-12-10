@@ -1,0 +1,45 @@
+---
+description: Structure des routes Express, validation zod, gestion d'erreurs et contrôle d'accès par rôle/permission dans le Backend
+globs: Backend/src/**/*.ts
+alwaysApply: false
+---
+
+# Backend API Aptely
+
+## Module = router + controller + schema (+ service)
+`src/modules/<domaine>/<domaine>.router.ts` exporte un `Router()` monté dans `src/app.ts` (`app.use("/<base>", router)`).
+
+```ts
+// <domaine>.router.ts — routes publiques AVANT router.use(authGuard, ...)
+router.get("/public/:shareLink", getPublicRole);
+router.use(authGuard, requirePermission("applications.view"));
+router.post("/", requirePermission("roles.create"), validate(createRoleSchema), createRole);
+router.get("/", validateQuery(listRolesQuerySchema), listRoles);
+```
+
+```ts
+// <domaine>.controller.ts
+import { resolveInstitutionId } from "@/modules/institution/institution.service";
+export const listRoles = asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  const institutionId = resolveInstitutionId(req);
+  if (!institutionId) throw new AppError(403, "You are not linked to any institution");
+  const { page, limit } = (res.locals["query"] ?? req.query) as ListRolesQuery;
+  const { data, error } = await supabaseAdmin.from("roles").select("...").eq("institution_id", institutionId);
+  if (error) throw new AppError(500, "Failed to fetch roles");
+  res.json({ data });
+});
+```
+
+## Règles
+- **Accès** : `authGuard` puis `requirePermission("<permission>")` (liste dans `InstitutionPermission`, `src/middleware/permissions.middleware.ts`). Super-admin : `requireSuperAdmin`. Candidat : `requirePersonalWorkspace` ou `requirePermissionOrPersonalWorkspace`.
+- Ne jamais coder de liste de rôles en dur : passer par `normalizeRole()` / les permissions. Rôles produit : `OWNER`, `ADMIN` (= Owner), `HR_LEAD` (= RH).
+- **Isolation multi-tenant** : `supabaseAdmin` contourne la RLS → toujours filtrer par `institution_id` (ou par l'utilisateur) dans chaque requête.
+- **Validation** : schémas zod dans `<domaine>.schema.ts` (+ `export type X = z.infer<typeof xSchema>`), appliqués par `validate()` (body → 422) / `validateQuery()` (→ `res.locals.query`).
+- **Erreurs** : `throw new AppError(status, "message")` dans un handler enveloppé par `asyncHandler` ; le `errorHandler` global renvoie `{ error, details? }`. Ne pas renvoyer de stack ni de message Supabase brut.
+- **Réponse** : `res.json({ data })` par défaut, `{ data, meta: { total, page, limit } }` pour la pagination. Ne pas changer la forme d'une réponse existante sans adapter le frontend (`apiFetch` déballe `data`).
+- Nouvelle variable d'env → l'ajouter au schéma `src/config/env.ts`.
+- Clés de formulaire → colonnes : mapping explicite, jamais de spread direct dans un `upsert`.
+- Imports via alias `@/` ; pas de `console.log` ajouté (règle `no-console` en warning).
+- Toute modification de RBAC → mettre à jour `tests/unit/rbac-permissions.test.ts`.
+
+Vérifier : `cd Backend && npm run lint && npm run type-check && npm test`

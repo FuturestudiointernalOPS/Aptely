@@ -1,0 +1,31 @@
+---
+description: Où et comment écrire les tests — Vitest côté FrontEnd, Jest côté Backend
+globs: FrontEnd/src/**/*.test.ts,FrontEnd/src/**/*.test.tsx,Backend/tests/**/*.ts,FrontEnd/vitest.config.ts,Backend/jest.config.ts
+alwaysApply: false
+---
+
+# Tests Aptely
+
+## FrontEnd — Vitest 1.6 + Testing Library (jsdom)
+- Fichier `Nom.test.ts(x)` **à côté** du code testé (inclus : `src/**/*.test.{ts,tsx}`).
+- Globals activés (`describe`, `it`, `expect`, `vi` sans import) ; setup `src/test/setup.ts` charge `@testing-library/jest-dom`.
+- Mocker la couche API, pas `fetch` :
+```tsx
+vi.mock("@/lib/api", () => ({ getInterviewActivityFeed: vi.fn() }));
+vi.mocked(getInterviewActivityFeed).mockResolvedValue({ events: [], reminders: null, pagination: { page: 1, pageSize: 10, total: 0, totalPages: 1 } });
+render(<InterviewTimeline interviewId="int-1" />);
+await waitFor(() => expect(screen.getByText(/No event found|Aucun événement trouvé/i)).toBeInTheDocument());
+```
+- Texte affiché : regex acceptant FR **ou** EN. Pour `apiFetch`, mock via `importOriginal` (voir `src/lib/api.interviews.test.ts`).
+- Lancer : `cd FrontEnd && npx vitest run <chemin>` (tout : `npm test`).
+
+## Backend — Jest 30 + ts-jest
+- Tests unitaires dans `Backend/tests/unit/<sujet>.test.ts` (seul ce dossier tourne par défaut). Tests d'intégration : n'importe quel autre `tests/**/*.test.ts`, lancés seulement par `npm run test:integration`.
+- Imports via `@/` (mappé sur `src/`). `NODE_ENV=test` comble les variables manquantes par des valeurs factices (`src/config/env.ts`) : les tests unitaires tournent sans `.env` (s'il existe, il est quand même chargé — ne jamais écrire de test qui appelle réellement Supabase/Resend/Gemini).
+- Tester des fonctions pures (ex. `computeEffectivePermissions`, `normalizeRole`, `paginate`). Pour du code qui touche Supabase, mocker `@/config/supabase` avec `jest.mock` — aucun test ne le fait encore, c'est un chantier ouvert.
+- Lancer : `cd Backend && npx jest tests/unit/<fichier>.test.ts` (ou `-t "<nom>"`) ; tout : `npm test`.
+
+## Règles
+- Bug corrigé → test de non-régression quand c'est testable unitairement.
+- Changement RBAC/permissions → `tests/unit/rbac-permissions.test.ts`.
+- `passWithNoTests` est actif côté Jest : vérifier que le nouveau test est bien collecté (sortie `Tests: N passed`).

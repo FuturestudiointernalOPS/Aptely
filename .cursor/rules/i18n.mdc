@@ -1,0 +1,27 @@
+---
+description: i18n FrontEnd — toute chaîne UI passe par t() et doit exister dans fr.json ET en.json
+globs: FrontEnd/src/**/*.tsx,FrontEnd/src/i18n/locales/*.json,FrontEnd/src/lib/i18n.ts
+alwaysApply: false
+---
+
+# i18n Aptely (maison, `src/lib/i18n.ts`)
+
+- Locales : `fr` (défaut) et `en`. Dictionnaires **à plat** (clés pointées) : `FrontEnd/src/i18n/locales/fr.json` et `en.json`.
+- Usage dans un composant client :
+```tsx
+const pathname = usePathname();
+const locale = getClientLocale(pathname);
+t(locale, "nav.dashboard", "Dashboard");
+t(locale, "dashboard.applicantsCount", "{{count}} applicants", { count }); // utilise "dashboard.applicantsCount_one" si count === 1
+```
+- Côté serveur : `await getServerLocale()`.
+- **Toute nouvelle clé doit être ajoutée dans les deux fichiers**, sinon `npm --prefix FrontEnd run i18n:check` échoue (il compare les ensembles de clés fr/en) et `npm run build` est bloqué. `src/i18n/locales.test.ts` vérifie aussi la parité des clés et que les valeurs ne sont pas vides.
+- Garder les placeholders `{{var}}` identiques dans les deux langues.
+- **Ne jamais faire de remplacement en masse** dans `fr.json` (a cassé des chaînes et des placeholders, erreurs/15). Éditer clé par clé.
+- Mapper chaque statut/enum affiché (`SCHEDULED`, `VALIDATED`, `SUBMITTED`…) vers une clé ; ne jamais afficher la valeur brute.
+- Vocabulaire FR : « fiche de poste » (role = poste, pas rôle RBAC), « candidature », « entretien », « grille d'évaluation » (scorecard), « RH ».
+
+Vérification après modification :
+```bash
+cd FrontEnd && npm run i18n:check && npx vitest run src/i18n/locales.test.ts
+```
