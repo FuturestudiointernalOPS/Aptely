@@ -1,11 +1,12 @@
 import { Response } from "express";
 import { randomUUID } from "crypto";
 import path from "path";
-import { AuthenticatedRequest } from "@/middleware/auth.middleware";
+import { AuthenticatedRequest, verifiedUserIdFromRequest } from "@/middleware/auth.middleware";
 import { asyncHandler } from "@/utils/helpers";
 import { AppError } from "@/middleware/error.middleware";
 import { supabaseAdmin } from "@/config/supabase";
 import { env } from "@/config/env";
+import { esc } from "@/services/email.service";
 import { Resend } from "resend";
 import type {
   AddSkillProofInput,
@@ -13,6 +14,7 @@ import type {
   RequestEndorsementInput,
   SubmitEndorsementInput,
 } from "./vault.schema";
+import { computeSkillBadges, isVerifiedEndorsement, normalizeEmail } from "./vault.rules";
 
 const resend = new Resend(env.RESEND_API_KEY);
 
@@ -34,6 +36,21 @@ async function getIndividualProfileId(userId: string): Promise<string> {
     .single();
   if (createErr || !created) throw new AppError(500, "Failed to initialize individual profile");
   return created.id;
+}
+
+/** Endorsement links are public: a signed-in candidate must not fill in their own. */
+async function assertNotOwnEndorsement(
+  req: AuthenticatedRequest,
+  individualProfileId: string
+): Promise<void> {
+  const callerId = await verifiedUserIdFromRequest(req);
+  if (!callerId) return;
+  const { data: owner } = await supabaseAdmin
+    .from("individual_profiles")
+    .select("profile_id")
+    .eq("id", individualProfileId)
+    .maybeSingle();
+  if (owner?.profile_id === callerId) throw new AppError(403, "You cannot endorse yourself");
 }
 
 // ─── POST /vault/me/proofs/upload ────────────────────────────────────────────
@@ -139,6 +156,31 @@ export const deleteSkillProof = asyncHandler(
 
     if (error) throw new AppError(500, "Failed to delete skill proof");
     res.status(200).json({ message: "Proof deleted" });
+  }
+);
+
+// ─── GET /vault/me/badges ─────────────────────────────────────────────────────
+
+export const listSkillBadges = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const individualId = await getIndividualProfileId(req.user!.id);
+
+    const [proofsRes, endorsementsRes] = await Promise.all([
+      supabaseAdmin
+        .from("skill_proofs")
+        .select("skill_name, proof_type")
+        .eq("individual_profile_id", individualId),
+      supabaseAdmin
+        .from("endorsements")
+        .select("dimension, status, email_sent_at")
+        .eq("individual_profile_id", individualId)
+        .eq("status", "SUBMITTED"),
+    ]);
+
+    if (proofsRes.error || endorsementsRes.error) {
+      throw new AppError(500, "Failed to compute skill badges");
+    }
+    res.status(200).json({ data: computeSkillBadges(proofsRes.data ?? [], endorsementsRes.data ?? []) });
   }
 );
 
@@ -302,11 +344,24 @@ export const requestEndorsement = asyncHandler(
     const individualId = await getIndividualProfileId(req.user!.id);
     const body = req.body as RequestEndorsementInput;
 
+    const { data: requesterProfile } = await supabaseAdmin
+      .from("profiles")
+      .select("full_name, email")
+      .eq("id", req.user!.id)
+      .maybeSingle();
+
+    const ownEmails = [req.user!.email, requesterProfile?.email]
+      .filter((e): e is string => Boolean(e))
+      .map(normalizeEmail);
+    if (ownEmails.includes(normalizeEmail(body.endorser_email))) {
+      throw new AppError(422, "You cannot request an endorsement from your own email address");
+    }
+
     const { data, error } = await supabaseAdmin
       .from("endorsements")
       .insert({
         individual_profile_id: individualId,
-        endorser_email: body.endorser_email,
+        endorser_email: body.endorser_email.trim(),
         endorser_name: body.endorser_name ?? null,
         dimension: body.dimension,
       })
@@ -316,14 +371,10 @@ export const requestEndorsement = asyncHandler(
     if (error || !data) throw new AppError(500, "Failed to create endorsement request");
 
     const endorseUrl = `${env.FRONTEND_URL}/candidate/endorse/${data.token}`;
-
-    const { data: requesterProfile } = await supabaseAdmin
-      .from("profiles")
-      .select("full_name")
-      .eq("id", req.user!.id)
-      .maybeSingle();
-
     const requesterName = requesterProfile?.full_name ?? "Someone";
+    const safeRequester = esc(requesterName);
+    const safeDimension = esc(body.dimension);
+    const safeEndorserName = body.endorser_name ? esc(body.endorser_name) : "";
 
     let emailSent = false;
     try {
@@ -338,11 +389,11 @@ export const requestEndorsement = asyncHandler(
     </div>
     <h2 style="font-size:20px;font-weight:700;margin:0 0 12px;color:#ffffff;">Endorsement Request</h2>
     <p style="color:#9ca3af;font-size:14px;line-height:1.6;margin:0 0 24px;">
-      Hi${body.endorser_name ? ` ${body.endorser_name}` : ""},<br/><br/>
-      <strong style="color:#ffffff;">${requesterName}</strong> is asking you to endorse them on: <strong style="color:#ffffff;">${body.dimension}</strong>.
+      Hi${safeEndorserName ? ` ${safeEndorserName}` : ""},<br/><br/>
+      <strong style="color:#ffffff;">${safeRequester}</strong> is asking you to endorse them on: <strong style="color:#ffffff;">${safeDimension}</strong>.
     </p>
     <div style="text-align:center;margin:28px 0;">
-      <a href="${endorseUrl}" style="display:inline-block;background:#FF6B00;color:#ffffff;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">
+      <a href="${esc(endorseUrl)}" style="display:inline-block;background:#FF6B00;color:#ffffff;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">
         Leave an Endorsement
       </a>
     </div>
@@ -361,12 +412,19 @@ export const requestEndorsement = asyncHandler(
       console.error("[Endorsement] Email send failed:", emailErr);
     }
 
+    if (emailSent) {
+      const { error: markError } = await supabaseAdmin
+        .from("endorsements")
+        .update({ email_sent_at: new Date().toISOString() })
+        .eq("id", data.id);
+      if (markError) console.error("[Endorsement] Failed to record email delivery:", markError.message);
+    }
+
     res.status(201).json({
       data: {
         id: data.id,
         dimension: data.dimension,
         endorser_email: data.endorser_email,
-        token: data.token,
         emailSent,
       },
     });
@@ -382,13 +440,26 @@ export const listEndorsements = asyncHandler(
     const { data, error } = await supabaseAdmin
       .from("endorsements")
       .select(
-        "id, endorser_email, endorser_name, dimension, rating, comment, status, token, expires_at, requested_at, submitted_at"
+        "id, endorser_email, endorser_name, dimension, rating, comment, status, expires_at, requested_at, submitted_at, email_sent_at"
       )
       .eq("individual_profile_id", individualId)
       .order("requested_at", { ascending: false });
 
     if (error) throw new AppError(500, "Failed to fetch endorsements");
-    res.status(200).json({ data: data ?? [] });
+    const endorsements = (data ?? []).map((e) => ({
+      id: e.id,
+      endorser_email: e.endorser_email,
+      endorser_name: e.endorser_name,
+      dimension: e.dimension,
+      rating: e.rating,
+      comment: e.comment,
+      status: e.status,
+      expires_at: e.expires_at,
+      requested_at: e.requested_at,
+      submitted_at: e.submitted_at,
+      verified: isVerifiedEndorsement(e),
+    }));
+    res.status(200).json({ data: endorsements });
   }
 );
 
@@ -439,6 +510,8 @@ export const getEndorsementByToken = asyncHandler(
       throw new AppError(409, "This endorsement has already been submitted");
     }
 
+    await assertNotOwnEndorsement(req, data.individual_profile_id);
+
     // Fetch requester name
     const { data: ipRow } = await supabaseAdmin
       .from("individual_profiles")
@@ -475,18 +548,19 @@ export const submitEndorsement = asyncHandler(
 
     const { data: existing, error: fetchErr } = await supabaseAdmin
       .from("endorsements")
-      .select("id, status, expires_at")
+      .select("id, status, expires_at, endorser_name, individual_profile_id")
       .eq("token", token)
       .maybeSingle();
 
     if (fetchErr || !existing) throw new AppError(404, "Endorsement not found");
     if (existing.status === "SUBMITTED") throw new AppError(409, "Already submitted");
     if (new Date(existing.expires_at) < new Date()) throw new AppError(410, "Link expired");
+    await assertNotOwnEndorsement(req, existing.individual_profile_id);
 
     const { data, error } = await supabaseAdmin
       .from("endorsements")
       .update({
-        endorser_name: body.endorser_name ?? null,
+        endorser_name: existing.endorser_name || body.endorser_name?.trim() || null,
         rating: body.rating,
         comment: body.comment ?? null,
         status: "SUBMITTED",

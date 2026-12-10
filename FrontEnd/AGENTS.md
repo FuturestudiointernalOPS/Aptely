@@ -19,8 +19,9 @@ Pas de bibliothèque d'état (Context React uniquement), pas de lib i18n, pas de
 | `src/lib/auth.tsx`, `src/lib/workspace.tsx` | `useAuth()`, `useWorkspace()` (workspace actif, permissions, modules) |
 | `src/lib/companyAccess.ts`, `src/components/RequireCompanyAccess.tsx` | Garde d'accès Owner/RH côté client |
 | `src/lib/i18n.ts` + `src/i18n/locales/{fr,en}.json` | i18n maison |
-| `middleware.ts` (racine de `FrontEnd/`) | Middleware **actif** : redirection de locale + cookie `NEXT_LOCALE`, laisse passer `/api`. Aucune garde d'auth. |
-| `src/proxy.ts` | **Non exécuté** (garde auth + filtrage de chemins, et ses préfixes ne correspondraient de toute façon pas aux URL `/fr`/`/en`). |
+| `middleware.ts` (racine de `FrontEnd/`) | Logique du middleware : redirection de locale + cookie `NEXT_LOCALE`, laisse passer `/api`, puis garde de session (présence des cookies `hr_access_token`/`hr_refresh_token`) sur `/(fr\|en)/(company\|candidate\|admin)` via `src/lib/authGuard.ts`. |
+| `src/proxy.ts` | Point d'entrée que Next détecte (à côté de `src/app`) : délègue à `middleware()`. **Ne pas supprimer** (sinon plus aucun middleware). Son `config.matcher` doit rester identique à celui de `middleware.ts` (test `src/proxy.test.ts`). |
+| `src/lib/authGuard.ts`, `src/app/company/layout.tsx`, `src/app/admin/layout.tsx` | Règles d'accès pures + écrans « Accès refusé » localisés (`AccessDenied`) |
 
 ## Règles clés
 - **Appels API** : toujours `apiFetch(API.x, "HR", {...})` ou une fonction de `src/lib/api.*.ts`. Pas de `fetch()` direct vers le backend, jamais d'appel direct à `http://localhost:4000` depuis le navigateur (CORS, erreurs/32). ESLint interdit `mkApiPath` et les templates `${API.x}/…` / `${ROUTES.x}/…` hors `src/lib/api*.ts` ; utiliser les helpers de `routes.ts` / `withParams`.

@@ -64,6 +64,7 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
     const { theme, setTheme } = useTheme();
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_WIDTH);
     const [isMobile, setIsMobile] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
     // On mobile the drawer is full-width with labels — never the 64px collapsed rail.
     const isCollapsed = isMobile ? false : isCollapsedProp;
     const membershipStatus = useMemo<"OWNER" | "ADMIN" | "ACTIVE" | "PENDING" | "SUSPENDED" | null>(() => {
@@ -546,7 +547,12 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
                 )}
 
                 <button
-                    onClick={() => { logout(); window.location.replace(ROUTES.login); }}
+                    onClick={async () => {
+                        setLoggingOut(true);
+                        await logout();
+                        window.location.replace(localizePath(ROUTES.login, currentLocale));
+                    }}
+                    disabled={loggingOut}
                     className={`
                         w-full flex items-center gap-2.5 rounded-lg transition-colors duration-150 group
                         text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/[0.06]

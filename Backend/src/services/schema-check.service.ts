@@ -7,6 +7,8 @@ import { supabaseAdmin } from "@/config/supabase";
 const EXPECTED_COLUMNS: Record<string, string[]> = {
   email_otps: ["attempts", "code_salt"], // 140, 141
   institution_invitations: ["token_hash", "expires_at"], // 144
+  profile_export_tokens: ["include_cv"], // 145
+  endorsements: ["email_sent_at"], // 145
 };
 
 const UNDEFINED_COLUMN = "42703";

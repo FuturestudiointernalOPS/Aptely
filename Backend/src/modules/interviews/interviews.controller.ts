@@ -63,8 +63,11 @@ export const getInterview = asyncHandler(
 
     const { data, error } = await supabaseAdmin
       .from("interviews")
-      .select("*, interview_participants(*, profiles:user_id(full_name, email))")
+      .select(
+        "*, interview_participants(*, profiles:user_id(full_name, email)), applications!inner(roles!inner(institution_id))"
+      )
       .eq("id", id)
+      .eq("applications.roles.institution_id", institutionId)
       .single();
 
     if (error || !data) throw new AppError(404, "Interview not found");

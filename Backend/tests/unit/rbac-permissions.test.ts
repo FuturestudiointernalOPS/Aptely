@@ -14,11 +14,14 @@ import {
   expandAliases,
   memberHasPermission,
   normalizeRole,
+  requirePermissionOrPersonalWorkspace,
   resolvePersona,
   roleRank,
   type InstitutionPermission,
   type MembershipPermissionRow,
 } from "@/middleware/permissions.middleware";
+import type { Request, Response } from "express";
+import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 
 const LEGACY_ROLES = [
   "STANDARD_HR",
@@ -205,6 +208,25 @@ describe("rank authority rules (pure)", () => {
     expect(canManage("HR_LEAD", "HR_LEAD")).toBe(false);
     expect(canManage("HR_LEAD", "RECRUITER")).toBe(false);
   });
+});
+
+describe("requirePermissionOrPersonalWorkspace — personal workspace", () => {
+  it.each(["individual", "personal", "null", ""])(
+    "X-Workspace-Id %p: skips the permission and drops the company context authGuard kept",
+    async (workspace) => {
+      const req = {
+        headers: { "x-workspace-id": workspace },
+        user: { id: "hr-a", email: "hr-a@a.test", institutionId: "inst-a", activeInstitutionId: "inst-a", isSuperAdmin: false },
+      } as unknown as AuthenticatedRequest;
+
+      const err = await new Promise((resolve) => {
+        void requirePermissionOrPersonalWorkspace("applications.view")(req as Request, {} as Response, resolve);
+      });
+
+      expect(err).toBeUndefined();
+      expect(req.user).toMatchObject({ id: "hr-a", institutionId: undefined, activeInstitutionId: null });
+    }
+  );
 });
 
 describe("resolvePersona", () => {

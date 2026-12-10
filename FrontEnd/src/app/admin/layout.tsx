@@ -6,6 +6,10 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/apiHelper";
 import { adminStatsApi, ROUTES } from "@/lib/routes";
 import { getClientLocale, localizePath, removeLocalePrefix, t } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { homePathFor, loginRedirectPath, resolveAdminAccess, type AdminAccess } from "@/lib/authGuard";
+import { AccessDenied } from "@/components/AccessDenied";
+import { ErrorState } from "@/components/ui/ErrorState";
 import {
   LayoutDashboard,
   Users,
@@ -25,24 +29,49 @@ const navItems = [
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [checking, setChecking] = useState(true);
+  const { user } = useAuth();
+  const [access, setAccess] = useState<AdminAccess | "checking">("checking");
+  const [attempt, setAttempt] = useState(0);
   const locale = getClientLocale();
   const pathNoLocale = removeLocalePrefix(pathname);
 
   useEffect(() => {
+    let cancelled = false;
     apiFetch(adminStatsApi).then((data) => {
-      // null = 403 (not super admin) / network error; isAuthError = 401 (not logged in).
-      // Both mean no admin access — without this check the 401 object passed the gate
-      // and the page crashed rendering invalid stats ("une erreur est survenue").
-      if (data === null || (data as { isAuthError?: boolean }).isAuthError) {
-        router.replace(ROUTES.login);
-      } else {
-        setChecking(false);
+      if (cancelled) return;
+      const result = resolveAdminAccess(data);
+      if (result === "login") {
+        router.replace(loginRedirectPath(`${window.location.pathname}${window.location.search}`));
+        return;
       }
+      setAccess(result);
     });
-  }, [router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [router, attempt]);
 
-  if (checking) {
+  if (access === "denied") {
+    return (
+      <div className="min-h-screen bg-[var(--bg-deep)] p-4">
+        <AccessDenied homeHref={homePathFor({ hasCompany: Boolean(user?.institutionId) })} />
+      </div>
+    );
+  }
+
+  if (access === "error") {
+    return (
+      <ErrorState
+        className="min-h-screen bg-[var(--bg-deep)]"
+        onRetry={() => {
+          setAccess("checking");
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
+  }
+
+  if (access === "checking") {
     return (
       <div className="min-h-screen bg-[var(--bg-deep)] flex items-center justify-center">
         <div className="w-10 h-10 border-2 border-[var(--border)] border-t-[var(--accent)] rounded-full animate-spin" />

@@ -123,7 +123,7 @@ export const listThreads = asyncHandler(
           status, candidate_id,
           roles ( role_dna ( full_form_json ), institutions ( name ) )
         ),
-        messages ( id, sender_id, content, sent_at, read_at )
+        messages ( id, sender_id, content, visibility, sent_at, read_at )
       `)
       .in("application_id", appIds)
       .order("last_message_at", { ascending: false, nullsFirst: false });
@@ -131,15 +131,19 @@ export const listThreads = asyncHandler(
     if (error) throw new AppError(500, "Failed to fetch threads");
 
     const shaped = (threads ?? []).map((t) => {
-      const msgs = (t.messages as unknown as Array<{ id: string; sender_id: string; content: string; sent_at: string; read_at: string | null }>) ?? [];
-      const lastMsg = getLastMessage(msgs);
-      const unread = calcUnreadCount(msgs, userId);
-
       const appAssoc = t.applications as unknown as {
         status: string;
         candidate_id: string;
         roles?: unknown;
       } | null;
+      const allMsgs = (t.messages as unknown as Array<{ id: string; sender_id: string; content: string; visibility: string; sent_at: string; read_at: string | null }>) ?? [];
+      // Same rule as assertParticipant: the candidate role wins, and candidates only see external messages.
+      const msgs = appAssoc?.candidate_id === userId
+        ? allMsgs.filter((m) => m.visibility === "external")
+        : allMsgs;
+      const lastMsg = getLastMessage(msgs);
+      const unread = calcUnreadCount(msgs, userId);
+
       const roleTitle = extractRoleDnaTitle(appAssoc?.roles);
       const rolesAssoc = Array.isArray(appAssoc?.roles) ? (appAssoc?.roles as Record<string, unknown>[])[0] : (appAssoc?.roles as Record<string, unknown> | undefined);
 
@@ -260,7 +264,7 @@ export const markRead = asyncHandler(
     const userId = req.user!.id;
     const applicationId = req.params["applicationId"] as string;
 
-    await assertParticipant(applicationId, userId);
+    const role = await assertParticipant(applicationId, userId);
 
     const { data: thread } = await supabaseAdmin
       .from("message_threads")
@@ -273,12 +277,15 @@ export const markRead = asyncHandler(
       return;
     }
 
-    const { count } = await supabaseAdmin
+    let update = supabaseAdmin
       .from("messages")
       .update({ read_at: new Date().toISOString() })
       .eq("thread_id", thread.id)
       .neq("sender_id", userId)
       .is("read_at", null);
+    if (role === "candidate") update = update.eq("visibility", "external");
+
+    const { count } = await update;
 
     res.status(200).json({ data: { updated: count ?? 0 } });
   }

@@ -249,8 +249,6 @@ export const candidateInterviewsPath = (candidateId: string) =>
   `${ROUTES.candidatesHR}/${candidateId}/interviews`;
 export const candidateInterviewsNewPath = (candidateId: string) =>
   `${candidateInterviewsPath(candidateId)}/new`;
-export const endorsePath = (token: string) => `${C.endorse}/${token}`;
-
 // Apply public links
 export const applyPath = (shareLink: string) => `/apply/${shareLink}`;
 

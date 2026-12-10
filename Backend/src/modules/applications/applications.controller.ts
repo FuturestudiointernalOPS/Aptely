@@ -445,7 +445,11 @@ export const deleteApplication = asyncHandler(
 
 export const getShareLink = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const { id } = req.params;
+    const institutionId = req.user!.institutionId;
+    if (!institutionId) throw new AppError(403, "You are not linked to any institution");
+
+    const id = req.params["id"] as string;
+    await assertHROwnership(id, institutionId, supabaseAdmin);
 
     const { data, error } = await supabaseAdmin
       .from("applications")

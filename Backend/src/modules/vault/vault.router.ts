@@ -1,6 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
-import { authGuard, requirePersonalWorkspace } from "@/middleware/auth.middleware";
+import rateLimit from "express-rate-limit";
+import { authGuard, requirePersonalWorkspace, type AuthenticatedRequest } from "@/middleware/auth.middleware";
 import { validate } from "@/middleware/validate.middleware";
 import {
   addSkillProofSchema,
@@ -13,6 +14,7 @@ import {
   listSkillProofs,
   addSkillProof,
   deleteSkillProof,
+  listSkillBadges,
   listWorkEvidence,
   addWorkEvidence,
   deleteWorkEvidence,
@@ -31,6 +33,18 @@ const router = Router();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB hard cap before controller
+});
+
+// Each request emails a third party: cap per user, not per IP (the Next.js server shares one IP).
+const endorsementRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${(req as AuthenticatedRequest).user!.id}`,
+  message: {
+    error: "Endorsement request limit reached (10 per hour). Please try again later.",
+  },
 });
 
 // ─── File Upload ──────────────────────────────────────────────────────────────
@@ -52,6 +66,7 @@ router.post(
   addSkillProof
 );
 router.delete("/me/proofs/:id", authGuard, requirePersonalWorkspace, deleteSkillProof);
+router.get("/me/badges", authGuard, requirePersonalWorkspace, listSkillBadges);
 
 // ─── Work Evidence ─────────────────────────────────────────────────────────────
 router.get("/me/evidence", authGuard, requirePersonalWorkspace, listWorkEvidence);
@@ -73,6 +88,7 @@ router.post(
   "/me/endorsements/request",
   authGuard,
   requirePersonalWorkspace,
+  endorsementRequestLimiter,
   validate(requestEndorsementSchema),
   requestEndorsement
 );

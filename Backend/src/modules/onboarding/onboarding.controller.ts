@@ -7,6 +7,7 @@ import { checkPermission } from "@/middleware/permissions.middleware";
 import { asyncHandler, paginate } from "@/utils/helpers";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 import { createNotification, NOTIF_LINKS, NOTIF_TITLES } from "@/modules/notifications/notifications.service";
+import { resolveInstitutionId } from "@/modules/institution/institution.service";
 import { STORAGE_BUCKETS, buildStoragePath, ensureBucketExistsOrThrow } from "@/services/storage.service";
 import type {
   CreateTemplateInput,
@@ -719,16 +720,53 @@ export const initSigningChain = asyncHandler(
   }
 );
 
+async function assertDocumentInInstitution(documentId: string, institutionId: string): Promise<void> {
+  const { data, error } = await supabaseAdmin
+    .from("onboarding_documents")
+    .select("id, onboarding_checklists!inner(applications!inner(roles!inner(institution_id)))")
+    .eq("id", documentId)
+    .eq("onboarding_checklists.applications.roles.institution_id", institutionId)
+    .maybeSingle();
+
+  if (error || !data) throw new AppError(404, "Document not found");
+}
+
+/** Owner-level members (OWNER / ADMIN) can act on any step; HR only on non-owner steps. */
+async function assertCanActOnStep(userId: string, institutionId: string, signerRole: string): Promise<void> {
+  const { data: membership } = await supabaseAdmin
+    .from("institution_members")
+    .select("role_specialization, status")
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  const rawRole =
+    (membership?.role_specialization as string | null) ??
+    (membership?.status as string | null) ??
+    null;
+  if (!rawRole) throw new AppError(403, "Not a member of this institution");
+  const effectiveRole = normalizeRole(rawRole);
+  if (effectiveRole === "PENDING" || effectiveRole === "SUSPENDED") {
+    throw new AppError(403, "Not an active member of this institution");
+  }
+  const ownerLevel = effectiveRole === "OWNER" || effectiveRole === "ADMIN";
+  const stepIsOwnerOnly = ["OWNER", "ADMIN"].includes(signerRole);
+  if (!ownerLevel && stepIsOwnerOnly) {
+    throw new AppError(403, `This step requires signer role: ${signerRole}`);
+  }
+}
+
 /**
  * GET /onboarding/documents/:id/signing-chain
  * Read the signing chain status for a document.
  */
 export const getSigningChain = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const user = req.user!;
-    if (!user.institutionId) throw new AppError(403, "Workspace context required");
+    const institutionId = resolveInstitutionId(req);
+    if (!institutionId) throw new AppError(403, "Workspace context required");
 
     const documentId = req.params["id"] as string;
+    await assertDocumentInInstitution(documentId, institutionId);
 
     const { data, error } = await supabaseAdmin
       .from("document_signers")
@@ -753,13 +791,16 @@ export const getSigningChain = asyncHandler(
 export const signDocument = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const user = req.user!;
-    if (!user.institutionId) throw new AppError(403, "Workspace context required");
+    const institutionId = resolveInstitutionId(req);
+    if (!institutionId) throw new AppError(403, "Workspace context required");
 
     const documentId = req.params["id"] as string;
     const position = parseInt(req.params["position"] as string, 10);
     if (!Number.isFinite(position) || position < 1) throw new AppError(400, "Invalid position");
 
     const { signature_meta } = req.body as SignDocumentInput;
+
+    await assertDocumentInInstitution(documentId, institutionId);
 
     // Load the step.
     const { data: stepRow, error: stepErr } = await supabaseAdmin
@@ -786,29 +827,7 @@ export const signDocument = asyncHandler(
       throw new AppError(409, `Step ${blocked.position} must be signed first`);
     }
 
-    // Verify user's role matches (OWNER can sign any step).
-    const { data: membership } = await supabaseAdmin
-      .from("institution_members")
-      .select("role_specialization, status")
-      .eq("user_id", user.id)
-      .eq("institution_id", user.institutionId)
-      .maybeSingle();
-
-    const rawRole =
-      (membership?.role_specialization as string | null) ??
-      (membership?.status as string | null) ??
-      null;
-    if (!rawRole) throw new AppError(403, "Not a member of this institution");
-    const effectiveRole = normalizeRole(rawRole);
-    if (effectiveRole === "PENDING" || effectiveRole === "SUSPENDED") {
-      throw new AppError(403, "Not an active member of this institution");
-    }
-    // Owner-level (OWNER / ADMIN) can sign any step; HR can sign HR steps.
-    const ownerLevel = effectiveRole === "OWNER" || effectiveRole === "ADMIN";
-    const stepIsOwnerOnly = ["OWNER", "ADMIN"].includes(stepRow.signer_role as string);
-    if (!ownerLevel && stepIsOwnerOnly) {
-      throw new AppError(403, `This step requires signer role: ${stepRow.signer_role}`);
-    }
+    await assertCanActOnStep(user.id, institutionId, stepRow.signer_role as string);
 
     const now = new Date().toISOString();
     const { data: updated, error: updateErr } = await supabaseAdmin
@@ -836,13 +855,16 @@ export const signDocument = asyncHandler(
 export const rejectSignerStep = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const user = req.user!;
-    if (!user.institutionId) throw new AppError(403, "Workspace context required");
+    const institutionId = resolveInstitutionId(req);
+    if (!institutionId) throw new AppError(403, "Workspace context required");
 
     const documentId = req.params["id"] as string;
     const position = parseInt(req.params["position"] as string, 10);
     if (!Number.isFinite(position) || position < 1) throw new AppError(400, "Invalid position");
 
     const { reason } = req.body as RejectSignerStepInput;
+
+    await assertDocumentInInstitution(documentId, institutionId);
 
     const { data: stepRow, error: stepErr } = await supabaseAdmin
       .from("document_signers")
@@ -855,6 +877,8 @@ export const rejectSignerStep = asyncHandler(
     if (stepRow.status !== "PENDING") {
       throw new AppError(409, `Step already ${(stepRow.status as string).toLowerCase()}`);
     }
+
+    await assertCanActOnStep(user.id, institutionId, stepRow.signer_role as string);
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from("document_signers")

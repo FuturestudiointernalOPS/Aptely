@@ -41,12 +41,24 @@ const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
 const MEMBERSHIP_CACHE_TTL_MS = 60 * 1000;
 const MAX_CACHE_SIZE = 2000;
 
+// Access tokens are checked locally, so a session revoked at Supabase (logout,
+// password change) keeps working until its JWT expires. Revocations are therefore
+// also recorded here. They live in this process only (lost on restart, not shared
+// between instances) and must outlast the longest access token (Supabase JWT expiry).
+const REVOCATION_TTL_MS = 60 * 60 * 1000;
+// Key: session_id claim (or the raw token when absent).
+const revokedSessions = new Map<string, number>();
+// Tokens of the user issued before `beforeSeconds` are rejected, except `keepSessionKey`.
+const userRevocations = new Map<string, { beforeSeconds: number; keepSessionKey: string | null; expiresAt: number }>();
+
 // Periodic sweep: evict expired entries every 5 minutes to prevent unbounded growth
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of authProfileCache) if (v.expiresAt < now) authProfileCache.delete(k);
   for (const [k, v] of tokenUserCache) if (v.expiresAt < now) tokenUserCache.delete(k);
   for (const [k, v] of activeMembershipCache) if (v.expiresAt < now) activeMembershipCache.delete(k);
+  for (const [k, expiresAt] of revokedSessions) if (expiresAt < now) revokedSessions.delete(k);
+  for (const [k, v] of userRevocations) if (v.expiresAt < now) userRevocations.delete(k);
 }, AUTH_CACHE_TTL_MS).unref();
 
 function readCachedProfile(userId: string): CachedAuthProfile | null {
@@ -138,6 +150,64 @@ function base64UrlDecode(input: string): string {
   const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
   return Buffer.from(padded, "base64").toString("utf8");
+}
+
+/** Payload of a token whose signature was already checked elsewhere; null if unreadable. */
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(base64UrlDecode(parts[1])) as unknown;
+    return payload && typeof payload === "object" ? (payload as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function sessionKeyOf(token: string, payload: Record<string, unknown> | null): string {
+  const sessionId = payload?.["session_id"];
+  return typeof sessionId === "string" && sessionId ? sessionId : token;
+}
+
+/**
+ * Makes authGuard reject sessions that were just revoked at Supabase, and drops the
+ * user's cached auth data. `global` (logout): every token of the user issued so far;
+ * `others` (password change): all of them except the session of `token`.
+ */
+export function revokeAuthSession(token: string, scope: "global" | "others"): void {
+  const payload = decodeJwtPayload(token);
+  const userId = typeof payload?.["sub"] === "string" ? payload["sub"] : null;
+  if (!userId) return;
+
+  const expiresAt = Date.now() + REVOCATION_TTL_MS;
+  const sessionKey = sessionKeyOf(token, payload);
+  if (scope === "global") revokedSessions.set(sessionKey, expiresAt);
+  userRevocations.set(userId, {
+    beforeSeconds: Math.floor(Date.now() / 1000),
+    keepSessionKey: scope === "others" ? sessionKey : null,
+    expiresAt,
+  });
+
+  clearAuthCache(userId);
+  for (const [cachedToken, cached] of tokenUserCache) {
+    if (cached.userId === userId) tokenUserCache.delete(cachedToken);
+  }
+}
+
+function isRevokedToken(userId: string, token: string): boolean {
+  if (revokedSessions.size === 0 && userRevocations.size === 0) return false;
+  const now = Date.now();
+  const payload = decodeJwtPayload(token);
+  const sessionKey = sessionKeyOf(token, payload);
+
+  const sessionRevokedUntil = revokedSessions.get(sessionKey);
+  if (sessionRevokedUntil !== undefined && sessionRevokedUntil >= now) return true;
+
+  const revocation = userRevocations.get(userId);
+  if (!revocation || revocation.expiresAt < now) return false;
+  if (revocation.keepSessionKey === sessionKey) return false;
+  const issuedAt = typeof payload?.["iat"] === "number" ? payload["iat"] : 0;
+  return issuedAt < revocation.beforeSeconds;
 }
 
 function verifyJwtHS256(token: string, secret: string): Record<string, unknown> {
@@ -418,6 +488,10 @@ export const authGuard = async (
       email = tokenUser.email;
       const legacy = await getLegacyProfile(userId);
       resolved = { ...legacy, activeInstitutionId: legacy.institutionId ?? null };
+    }
+
+    if (isRevokedToken(userId, token)) {
+      throw new Error("Session revoked");
     }
 
     // Legacy/back-compat: if institutionId isn't reliably derived from JWT/profiles,

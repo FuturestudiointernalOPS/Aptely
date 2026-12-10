@@ -14,6 +14,7 @@ import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { getClientLocale, localizePath, setLocaleCookie, t } from "@/lib/i18n";
 import { AvatarUploader } from "@/components/ui/AvatarUploader";
 import { LogoUploader } from "@/components/ui/LogoUploader";
+import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { useToast } from "@/components/ui/Toast";
 import { InstitutionSettingsSchema, parseForm } from "@/lib/schemas";
 import { useAuth, useRequireInstitution } from "@/lib/auth";
@@ -26,6 +27,7 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  Lock,
   LogOut,
   MapPin,
   ShieldCheck,
@@ -536,7 +538,7 @@ export default function InstitutionSettingsPage() {
         return;
       }
 
-      if (!response) {
+      if (!isApiSuccess(response)) {
         setSaveBanner(
           tr(
             "institution.settings.deleteBlockedLastOwner",
@@ -546,8 +548,8 @@ export default function InstitutionSettingsPage() {
         return;
       }
 
-      logout();
-      router.push(ROUTES.login);
+      await logout();
+      router.push(localizePath(ROUTES.login, locale));
     } catch (error) {
       console.error("[Settings] Delete account failed:", error);
       setSaveBanner(
@@ -1187,9 +1189,9 @@ export default function InstitutionSettingsPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    logout();
-                    router.push(ROUTES.login);
+                  onClick={async () => {
+                    await logout();
+                    router.push(localizePath(ROUTES.login, locale));
                   }}
                   className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]/30"
                 >
@@ -1212,6 +1214,18 @@ export default function InstitutionSettingsPage() {
                       )}
                 </button>
               </div>
+            </div>
+          </div>
+
+          <div className="bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+            <div className="border-b border-[var(--border)] px-5 py-3 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[var(--accent)]" />
+              <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                {tr("settings.password.title", "Changer le mot de passe")}
+              </p>
+            </div>
+            <div className="p-5">
+              <ChangePasswordForm />
             </div>
           </div>
 

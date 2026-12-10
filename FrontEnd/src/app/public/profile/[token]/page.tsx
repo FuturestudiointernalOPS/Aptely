@@ -2,6 +2,12 @@ import { notFound } from "next/navigation";
 import { Shield, Star, Briefcase, GraduationCap, Award, Globe, Linkedin, Github, MapPin, FileText } from "lucide-react";
 import { getServerLocale, t } from "@/lib/i18n";
 import { individualPublicProfileApi } from "@/lib/routes";
+import {
+  SKILL_BADGE_CLASSES,
+  SKILL_BADGE_LABELS,
+  publicProfileCvHref,
+  type SkillBadge,
+} from "@/lib/api.candidatePrivacy";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +49,7 @@ interface Endorsement {
   rating: number;
   comment?: string;
   submitted_at: string;
+  verified?: boolean;
 }
 
 interface PublicProfileData {
@@ -50,7 +57,8 @@ interface PublicProfileData {
   skill_proofs: SkillProof[];
   work_evidence: WorkEvidence[];
   endorsements: Endorsement[];
-  cv_url?: string | null;
+  badges?: SkillBadge[];
+  has_cv?: boolean;
 }
 
 async function fetchPublicProfile(token: string): Promise<PublicProfileData | null> {
@@ -73,6 +81,7 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
   if (!data) notFound();
 
   const { profile, skill_proofs, work_evidence, endorsements } = data;
+  const badges = data.badges ?? [];
 
   const SKILL_LEVEL_CFG: Record<string, string> = {
     EXPERT:       "bg-orange-50 text-orange-700 border-orange-200",
@@ -170,16 +179,15 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
         </div>
 
         {/* CV / Resume */}
-        {data.cv_url && (
+        {data.has_cv && (
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-3">
             <div className="flex items-center gap-2">
               <FileText className="w-5 h-5 text-[var(--accent)]" />
               <h2 className="text-sm font-bold text-gray-800">{t(locale, "individual.publicProfile.cv", "CV / Resume")}</h2>
             </div>
             <a
-              href={data.cv_url}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={publicProfileCvHref(token)}
+              rel="nofollow noopener"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity"
             >
               <FileText className="w-4 h-4" />
@@ -189,12 +197,31 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
         )}
 
         {/* Skill Proofs */}
-        {skill_proofs.length > 0 && (
+        {(badges.length > 0 || skill_proofs.length > 0) && (
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-orange-500" />
-              <h2 className="text-sm font-bold text-gray-800">{t(locale, "individual.publicProfile.verifiedSkills", "Verified Skills")}</h2>
+              <h2 className="text-sm font-bold text-gray-800">{t(locale, "individual.publicProfile.skillEvidence", "Preuves de compétences")}</h2>
             </div>
+            {badges.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  {badges.map((badge) => (
+                    <span
+                      key={badge.skill_name}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${SKILL_BADGE_CLASSES[badge.level]}`}
+                    >
+                      {badge.skill_name}
+                      <span className="opacity-60">·</span>
+                      {t(locale, SKILL_BADGE_LABELS[badge.level].key, SKILL_BADGE_LABELS[badge.level].fallback)}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-[10px] text-gray-400">
+                  {t(locale, "individual.vault.badgeHint", "Déclaré = 1 preuve · Documenté = 2 preuves ou plus, ou un fichier · Vérifié = au moins une recommandation d'un référent à l'email confirmé")}
+                </p>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {skill_proofs.map((p, i) => (
                 <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-4 space-y-2">
@@ -272,7 +299,14 @@ export default async function PublicProfilePage({ params }: { params: Promise<{ 
               {endorsements.map((e, i) => (
                 <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-gray-800">{e.dimension}</p>
+                    <p className="text-xs font-bold text-gray-800">
+                      {e.dimension}
+                      {e.verified && (
+                        <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-400/10 text-emerald-600 border border-emerald-400/20">
+                          {t(locale, "individual.publicProfile.endorsementVerified", "Référent vérifié")}
+                        </span>
+                      )}
+                    </p>
                     <div className="flex gap-0.5">
                       {Array.from({ length: 5 }).map((_, j) => (
                         <Star

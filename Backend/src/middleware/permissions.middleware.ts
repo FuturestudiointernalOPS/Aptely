@@ -345,6 +345,9 @@ export function requirePermission(permission: InstitutionPermission) {
 export function requirePermissionOrPersonalWorkspace(permission: InstitutionPermission) {
   return asyncHandler(async (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
     if (isPersonalWorkspaceRequest(req)) {
+      // authGuard falls back to the JWT institution for a personal or empty X-Workspace-Id:
+      // drop it, or a handler could act on that company with the permission skipped here.
+      req.user = { ...req.user!, institutionId: undefined, activeInstitutionId: null };
       next();
       return;
     }

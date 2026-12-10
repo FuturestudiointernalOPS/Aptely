@@ -17,26 +17,6 @@ function isPermanentResendAuthError(message: string): boolean {
   );
 }
 
-export type EmailDeliveryMode = "live" | "log-only";
-
-export function getEmailDeliveryStatus(): {
-  mode: EmailDeliveryMode;
-  from: string;
-  hint?: string;
-} {
-  if (env.EMAIL_LOG_ONLY === "true") {
-    return {
-      mode: "log-only",
-      from: `${env.RESEND_FROM_NAME} <${env.RESEND_FROM_EMAIL}>`,
-      hint: "EMAIL_LOG_ONLY=true — emails are logged, not sent via Resend",
-    };
-  }
-  return {
-    mode: "live",
-    from: `${env.RESEND_FROM_NAME} <${env.RESEND_FROM_EMAIL}>`,
-  };
-}
-
 function logEmailDevOnly(to: string, subject: string, text: string): string {
   const id = `log-only-${Date.now()}`;
   process.stderr.write(

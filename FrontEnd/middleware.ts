@@ -6,6 +6,7 @@ import {
   resolveLocaleFromRequest,
   SUPPORTED_LOCALES,
 } from "./src/lib/i18n";
+import { resolveAuthGuard, SESSION_COOKIE_NAMES } from "./src/lib/authGuard";
 
 type Locale = (typeof SUPPORTED_LOCALES)[number];
 
@@ -68,6 +69,16 @@ export function middleware(request: NextRequest) {
       sameSite: "lax",
     });
     return response;
+  }
+
+  const guard = resolveAuthGuard({
+    pathname: getLocaleFromPathname(pathname) ? pathname : originalPathname,
+    search: request.nextUrl.search,
+    hasSessionCookie: SESSION_COOKIE_NAMES.some((name) => Boolean(request.cookies.get(name)?.value)),
+    secFetchSite: request.headers.get("sec-fetch-site"),
+  });
+  if (guard.type === "redirect") {
+    return NextResponse.redirect(new URL(guard.location, request.url));
   }
 
   const locale = localeFromPath;

@@ -236,8 +236,9 @@ export async function apiCall(
 
   const result = await apiFetch(endpoint, "HR", options);
 
-  if (result === null) {
-    throw new Error(`Request failed for ${endpoint}`);
+  if (!isApiSuccess(result)) {
+    const message = (result as { error?: string } | null)?.error;
+    throw new Error(message || `Request failed for ${endpoint}`);
   }
 
   return result;

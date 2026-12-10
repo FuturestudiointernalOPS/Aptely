@@ -12,20 +12,23 @@ import {
   Star,
   Paperclip,
   X,
-  Copy,
   Check,
   UserCheck,
   Award,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useWorkspace } from "@/lib/workspace";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { getClientLocale, t } from "@/lib/i18n";
 import { EvidenceLog, WorkEvidenceItem } from "@/components/Vault/EvidenceLog";
 import {
+  SKILL_BADGE_CLASSES,
+  SKILL_BADGE_LABELS,
+  vaultMyBadgesApi,
+  type SkillBadge,
+} from "@/lib/api.candidatePrivacy";
+import {
   ROUTES,
-  endorsePath,
-  absoluteUrl,
   createAuthRedirect,
   vaultProofApi,
   vaultEvidenceApi,
@@ -70,7 +73,7 @@ interface Endorsement {
   rating?: number;
   comment?: string;
   status: "PENDING" | "SUBMITTED" | "EXPIRED";
-  token?: string;
+  verified?: boolean;
   expires_at?: string;
   requested_at: string;
 }
@@ -102,6 +105,7 @@ export default function VaultPage() {
   const [proofs, setProofs] = useState<SkillProof[]>([]);
   const [evidence, setEvidence] = useState<WorkEvidenceItem[]>([]);
   const [endorsements, setEndorsements] = useState<Endorsement[]>([]);
+  const [badges, setBadges] = useState<SkillBadge[]>([]);
   const [references, setReferences] = useState<VaultReference[]>([]);
   const [fetching, setFetching] = useState(true);
   // Reference form
@@ -130,7 +134,13 @@ export default function VaultPage() {
   const [endDimension, setEndDimension] = useState("");
   const [sendingEnd, setSendingEnd] = useState(false);
   const [endFormOpen, setEndFormOpen] = useState(false);
-  const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
+  const [endError, setEndError] = useState<string | null>(null);
+  const [endNotice, setEndNotice] = useState<string | null>(null);
+
+  const refreshBadges = async () => {
+    const res = await apiFetch(vaultMyBadgesApi, "HR", { method: "GET", cache: "no-store" });
+    if (isApiSuccess(res) && Array.isArray(res)) setBadges(res as SkillBadge[]);
+  };
 
   useEffect(() => {
     if (loading) return;
@@ -145,7 +155,7 @@ export default function VaultPage() {
 
     const load = async () => {
       setFetching(true);
-      const [p, e, en, refs] = await Promise.all([
+      const [p, e, en, refs, b] = await Promise.all([
         apiFetch(vaultMyProofsApi, "HR", { method: "GET", cache: "no-store" }),
         apiFetch(vaultMyEvidenceApi, "HR", {
           method: "GET",
@@ -159,11 +169,13 @@ export default function VaultPage() {
           method: "GET",
           cache: "no-store",
         }),
+        apiFetch(vaultMyBadgesApi, "HR", { method: "GET", cache: "no-store" }),
       ]);
       setProofs(Array.isArray(p) ? p : []);
       setEvidence(Array.isArray(e) ? e : []);
       setEndorsements(Array.isArray(en) ? en : []);
       setReferences(Array.isArray(refs) ? refs : []);
+      setBadges(Array.isArray(b) ? b : []);
       setFetching(false);
     };
     load();
@@ -233,6 +245,7 @@ export default function VaultPage() {
 
     if (res?.id) {
       setProofs((prev) => [res as SkillProof, ...prev]);
+      void refreshBadges();
       setProofSkill("");
       setProofTitle("");
       setProofUrl("");
@@ -255,7 +268,10 @@ export default function VaultPage() {
 
   const handleDeleteProof = async (id: string) => {
     const res = await apiFetch(vaultProofApi(id), "HR", { method: "DELETE" });
-    if (res !== null) setProofs((prev) => prev.filter((p) => p.id !== id));
+    if (isApiSuccess(res)) {
+      setProofs((prev) => prev.filter((p) => p.id !== id));
+      void refreshBadges();
+    }
   };
 
   const handleDeleteEvidence = async (id: string) => {
@@ -266,6 +282,8 @@ export default function VaultPage() {
   const handleRequestEndorsement = async () => {
     if (!endEmail || !endDimension) return;
     setSendingEnd(true);
+    setEndError(null);
+    setEndNotice(null);
     const res = await apiFetch(vaultMyEndorsementsRequestApi, "HR", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -275,15 +293,13 @@ export default function VaultPage() {
         dimension: endDimension,
       }),
     });
-    if (res?.id) {
-      const token = (res.token as string) || "";
+    if (isApiSuccess(res) && res?.id) {
       setEndorsements((prev) => [
         {
           id: res.id as string,
           endorser_email: res.endorser_email as string,
           endorser_name: endName || undefined,
           dimension: res.dimension as string,
-          token,
           status: "PENDING",
           requested_at: new Date().toISOString(),
         },
@@ -293,14 +309,23 @@ export default function VaultPage() {
       setEndName("");
       setEndDimension("");
       setEndFormOpen(false);
-      if (res.emailSent === false && token) {
-        const link = absoluteUrl(endorsePath(token));
-        try {
-          await navigator.clipboard.writeText(link);
-        } catch {
-          /* */
-        }
+      if (res.emailSent === false) {
+        setEndNotice(
+          t(
+            locale,
+            "individual.vault.endorsementEmailNotSent",
+            "La demande est enregistrée mais l'email n'a pas pu être envoyé. Supprimez-la et réessayez plus tard.",
+          ),
+        );
       }
+    } else {
+      setEndError(
+        t(
+          locale,
+          "individual.vault.endorsementRequestFailed",
+          "Impossible d'envoyer la demande. Utilisez l'adresse email d'un tiers (pas la vôtre) et réessayez plus tard si vous avez envoyé beaucoup de demandes.",
+        ),
+      );
     }
     setSendingEnd(false);
   };
@@ -720,7 +745,18 @@ export default function VaultPage() {
                   {t(locale, "individual.vault.cancel", "Cancel")}
                 </button>
               </div>
+              {endError && (
+                <p role="alert" className="text-xs text-red-400">
+                  {endError}
+                </p>
+              )}
             </div>
+          )}
+
+          {endNotice && (
+            <p role="status" className="rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-xs text-amber-400">
+              {endNotice}
+            </p>
           )}
 
           {endorsements.length === 0 ? (
@@ -774,6 +810,12 @@ export default function VaultPage() {
                         >
                           {endLabel}
                         </span>
+                        {end.verified && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-400/10 text-emerald-400 border border-emerald-400/20">
+                            <Check className="w-3 h-3" />
+                            {t(locale, "individual.vault.endorsement.emailConfirmed", "Email confirmé")}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
@@ -792,10 +834,12 @@ export default function VaultPage() {
                               "HR",
                               { method: "DELETE" },
                             );
-                            if (ok)
+                            if (isApiSuccess(ok)) {
                               setEndorsements((prev) =>
                                 prev.filter((e) => e.id !== end.id),
                               );
+                              void refreshBadges();
+                            }
                           }}
                           className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded text-red-400 hover:bg-red-400/10 transition-colors"
                           title={t(
@@ -813,48 +857,14 @@ export default function VaultPage() {
                         &ldquo;{end.comment}&rdquo;
                       </p>
                     )}
-                    {end.status === "PENDING" && end.token && (
-                      <div className="mt-2 pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2">
-                        <p className="text-[10px] text-[var(--text-muted)]">
-                          {t(
-                            locale,
-                            "individual.vault.emailSentHint",
-                            "Email sent to endorser. Or share link directly:",
-                          )}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const link = absoluteUrl(
-                              endorsePath(end.token ?? ""),
-                            );
-                            try {
-                              await navigator.clipboard.writeText(link);
-                              setCopiedTokenId(end.id);
-                              setTimeout(() => setCopiedTokenId(null), 2000);
-                            } catch {
-                              window.prompt("Copy link:", link);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded border border-[var(--border)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors"
-                        >
-                          {copiedTokenId === end.id ? (
-                            <>
-                              <Check className="w-3 h-3" />{" "}
-                              {t(locale, "individual.vault.copied", "Copied")}
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />{" "}
-                              {t(
-                                locale,
-                                "individual.vault.copyLink",
-                                "Copy link",
-                              )}
-                            </>
-                          )}
-                        </button>
-                      </div>
+                    {end.status === "PENDING" && (
+                      <p className="mt-2 pt-2 border-t border-[var(--border)] text-[10px] text-[var(--text-muted)]">
+                        {t(
+                          locale,
+                          "individual.vault.endorsementPendingHint",
+                          "Le lien a été envoyé uniquement à l'adresse du référent.",
+                        )}
+                      </p>
                     )}
                   </div>
                 );
@@ -871,7 +881,7 @@ export default function VaultPage() {
               {t(locale, "individual.vault.skillBadges", "Skill Badges")}
             </h2>
           </div>
-          {proofs.length === 0 ? (
+          {badges.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-raised)] p-4 sm:p-6 text-center flex flex-col items-center gap-2">
               <Award className="w-8 h-8 text-[var(--text-muted)]/30" />
               <p className="text-xs text-[var(--text-muted)]">
@@ -884,38 +894,17 @@ export default function VaultPage() {
             </div>
           ) : (
             <div className="flex flex-wrap gap-3">
-              {Object.entries(proofsBySkill).map(([skill, skillProofs]) => {
-                const fileProofs = skillProofs.filter(
-                  (p) => p.proof_type === "FILE",
-                );
-                const tierKey =
-                  fileProofs.length >= 1
-                    ? "individual.vault.badgeTier.expert"
-                    : skillProofs.length >= 2
-                      ? "individual.vault.badgeTier.validated"
-                      : "individual.vault.badgeTier.tested";
-                const tierFallback =
-                  fileProofs.length >= 1
-                    ? "Expert"
-                    : skillProofs.length >= 2
-                      ? "Validated"
-                      : "Tested";
-                const tier = t(locale, tierKey, tierFallback);
-                const tierCls =
-                  tier === "Expert"
-                    ? "bg-[var(--accent-dim)] text-[var(--accent)] border-[var(--accent)]/30"
-                    : tier === "Validated"
-                      ? "bg-emerald-400/10 text-emerald-400 border-emerald-400/30"
-                      : "bg-blue-400/10 text-blue-400 border-blue-400/30";
+              {badges.map((badge) => {
+                const label = SKILL_BADGE_LABELS[badge.level];
                 return (
                   <div
-                    key={skill}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold ${tierCls}`}
+                    key={badge.skill_name}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold ${SKILL_BADGE_CLASSES[badge.level]}`}
                   >
                     <Award className="w-3.5 h-3.5" />
-                    <span>{skill}</span>
+                    <span>{badge.skill_name}</span>
                     <span className="opacity-60">·</span>
-                    <span>{tier}</span>
+                    <span>{t(locale, label.key, label.fallback)}</span>
                   </div>
                 );
               })}
@@ -924,8 +913,8 @@ export default function VaultPage() {
           <p className="text-[10px] text-[var(--text-muted)]">
             {t(
               locale,
-              "individual.vault.badgeTierHint",
-              "Tested = 1 proof · Validated = 2+ proofs · Expert = file proof uploaded",
+              "individual.vault.badgeHint",
+              "Déclaré = 1 preuve · Documenté = 2 preuves ou plus, ou un fichier · Vérifié = au moins une recommandation d'un référent à l'email confirmé",
             )}
           </p>
         </div>

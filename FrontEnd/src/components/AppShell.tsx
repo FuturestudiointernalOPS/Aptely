@@ -1,13 +1,15 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth";
+import { refreshHrSessionIfPossible } from "@/lib/apiHelper";
+import { isProtectedAppPath, loginRedirectPath } from "@/lib/authGuard";
 import Sidebar from "@/components/Sidebar";
 import TopBar from "@/components/TopBar";
 import BottomTabBar from "@/components/BottomTabBar";
 import LocaleThemeBar from "@/components/LocaleThemeBar";
-import { useState, useEffect } from "react";
-import { getClientLocale, removeLocalePrefix, t } from "@/lib/i18n";
+import { useState, useEffect, useRef } from "react";
+import { getClientLocale, localizePath, removeLocalePrefix, t } from "@/lib/i18n";
 import {
   ROUTES,
   offerPublicPrefix,
@@ -46,6 +48,16 @@ const PUBLIC_SHELL_ROUTES = [
   ROUTES.admin.root,
 ];
 
+const SESSION_RECOVERY_KEY = "aptely_session_recovery_at";
+
+function recoveredRecently(): boolean {
+  return Date.now() - Number(window.sessionStorage.getItem(SESSION_RECOVERY_KEY) ?? 0) < 30_000;
+}
+
+function markRecovery(): void {
+  window.sessionStorage.setItem(SESSION_RECOVERY_KEY, String(Date.now()));
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, loading } = useAuth();
@@ -56,6 +68,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   const [mounted, setMounted] = useState(false);
+  const router = useRouter();
+  const hadUserRef = useRef(false);
+  const recoveryTriedRef = useRef(false);
 
   // Responsive auto-collapse
   useEffect(() => {
@@ -88,8 +103,44 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   // Hide floating locale/theme bar on landing page (default hidden until we know pathname)
   const isLanding = !mounted || pathNoLocale === "/";
+  const needsSession = !loading && !user && isProtectedAppPath(pathNoLocale);
 
-  if (loading) {
+  useEffect(() => {
+    if (user) {
+      hadUserRef.current = true;
+      return;
+    }
+    if (!needsSession) return;
+
+    if (hadUserRef.current) {
+      router.replace(localizePath(ROUTES.login, locale));
+      return;
+    }
+    const loginUrl = loginRedirectPath(`${window.location.pathname}${window.location.search}`);
+    if (recoveryTriedRef.current) {
+      router.replace(loginUrl);
+      return;
+    }
+    recoveryTriedRef.current = true;
+
+    // The readable expiry cookie may be gone while the refresh token is still valid:
+    // renew once and reload so the auth context picks the session up. The timestamp
+    // stops a reload loop if the session still cannot be restored.
+    if (recoveredRecently()) {
+      router.replace(loginUrl);
+      return;
+    }
+    void refreshHrSessionIfPossible().then((token) => {
+      if (token) {
+        markRecovery();
+        window.location.reload();
+      } else {
+        router.replace(loginUrl);
+      }
+    });
+  }, [user, needsSession, router, locale]);
+
+  if (loading || needsSession) {
     return (
       <div className="min-h-screen bg-[var(--bg-deep)] flex items-center justify-center">
         {!isLanding && <LocaleThemeBar />}
