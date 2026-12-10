@@ -28,13 +28,13 @@ npm run dev                 # nodemon + ts-node (watch src et .env)
 npm run lint                # eslint (config effective : eslint.config.mjs ; .eslintrc.json est ignoré par ESLint 10)
 npm run type-check          # tsc --noEmit
 npm run dead-code           # knip
-npm test                    # cross-env jest --forceExit (tests/unit)
+npm test                    # jest --forceExit (tests/unit)
 npx jest tests/unit/rbac-permissions.test.ts   # un seul fichier
 npx jest -t "normalizeRole"                    # par nom de test
 npm run test:integration    # RUN_INTEGRATION_TESTS=true (aucun test d'intégration n'existe aujourd'hui)
 npm run build               # prebuild (type-check + knip) → tsc → tsc-alias → copie openapi.yaml
 ```
-Si `npm test` échoue avec `cross-env: Permission denied` : `chmod +x node_modules/cross-env/dist/bin/cross-env.js` ou `npm ci`.
+`test:integration` appelle `cross-env` via `node` pour ne pas dépendre du bit d'exécution de `node_modules/.bin` (cassé quand le dossier est copié).
 
 ## Variables d'environnement (noms seulement, voir `src/config/env.ts`)
 Requises : `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `CRON_SECRET` (≥ 16 caractères).

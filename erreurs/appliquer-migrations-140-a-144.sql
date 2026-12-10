@@ -1,8 +1,15 @@
 -- =============================================================================
 -- Migrations 140 a 144, concatenees dans l'ordre, pour la base Supabase de staging.
--- A coller dans Supabase > SQL Editor puis Run (une seule fois).
--- Contenu strictement identique aux fichiers de Backend/supabase/migrations/.
+-- A coller dans Supabase > SQL Editor puis Run.
+-- Contenu identique aux fichiers de Backend/supabase/migrations/, sauf :
+--   - le tout est dans une transaction (tout ou rien) ;
+--   - la contrainte de 140 est ajoutee seulement si absente (script rejouable).
+-- Effet de bord attendu (141) : les codes OTP d'inscription en cours sont
+-- invalides ; les utilisateurs concernes redemandent simplement un code.
+-- La requete de verification en fin de script doit renvoyer 0 ligne.
 -- =============================================================================
+
+BEGIN;
 
 -- ##### 140_email_otps_attempt_limit.sql #####
 -- =============================================================================
@@ -15,8 +22,16 @@
 ALTER TABLE email_otps
   ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
 
-ALTER TABLE email_otps
-  ADD CONSTRAINT email_otps_attempts_non_negative CHECK (attempts >= 0);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'email_otps_attempts_non_negative'
+  ) THEN
+    ALTER TABLE email_otps
+      ADD CONSTRAINT email_otps_attempts_non_negative CHECK (attempts >= 0);
+  END IF;
+END;
+$$;
 
 -- ##### 141_email_otps_code_salt.sql #####
 -- =============================================================================
@@ -165,3 +180,20 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_inst_invitations_token_hash
 CREATE INDEX IF NOT EXISTS idx_inst_invitations_expires_at
   ON institution_invitations(expires_at)
   WHERE revoked_at IS NULL;
+
+COMMIT;
+
+-- ##### Verification : doit renvoyer 0 ligne #####
+SELECT expected.table_name, expected.column_name
+FROM (VALUES
+  ('email_otps', 'attempts'),
+  ('email_otps', 'code_salt'),
+  ('institution_invitations', 'token_hash'),
+  ('institution_invitations', 'expires_at')
+) AS expected(table_name, column_name)
+WHERE NOT EXISTS (
+  SELECT 1 FROM information_schema.columns c
+  WHERE c.table_schema = 'public'
+    AND c.table_name = expected.table_name
+    AND c.column_name = expected.column_name
+);

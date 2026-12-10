@@ -19,19 +19,6 @@ export const OFFER_VALID_TRANSITIONS: Record<string, string[]> = {
   EXPIRED:  [],
 };
 
-export function resolveOfferActorType(
-  input: string | { institutionId?: string | null; actorType?: "HR" | "CANDIDATE" }
-): "HR" | "CANDIDATE" {
-  if (typeof input === "string") {
-    if (input === "HR" || input === "CANDIDATE") return input;
-    return "CANDIDATE";
-  }
-  // Prefer explicit actor type from assertOfferAccessByUser (permission-gated).
-  // Do not treat bare institutionId as HR — MEMBER must not act as HR.
-  if (input?.actorType === "HR" || input?.actorType === "CANDIDATE") return input.actorType;
-  return "CANDIDATE";
-}
-
 // ─── DB Assertions ───────────────────────────────────────────────────────────
 
 export async function assertApplicationInstitution(applicationId: string, institutionId: string, supabaseAdmin: DB) {

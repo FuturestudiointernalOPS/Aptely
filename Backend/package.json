@@ -11,9 +11,9 @@
     "lint:fix": "eslint src --ext .ts --fix",
     "format": "prettier --write 'src/**/*.ts'",
     "type-check": "tsc --noEmit",
-    "test": "cross-env jest --forceExit",
-    "test:watch": "cross-env jest --watch",
-    "test:integration": "cross-env RUN_INTEGRATION_TESTS=true jest --forceExit",
+    "test": "jest --forceExit",
+    "test:watch": "jest --watch",
+    "test:integration": "node node_modules/cross-env/dist/bin/cross-env.js RUN_INTEGRATION_TESTS=true jest --forceExit",
     "dead-code": "knip",
     "ensure:demo-superadmin": "node scripts/ensure-demo-superadmin.cjs"
   },

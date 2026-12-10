@@ -6,6 +6,7 @@ import { env } from "./config/env";
 import { startEmailQueueProcessor } from "./services/email.service";
 import { initializeStorageBuckets } from "./services/storage.service";
 import { supabaseAdmin } from "./config/supabase";
+import { checkDatabaseSchema } from "./services/schema-check.service";
 
 const PORT = parseInt(env.PORT, 10);
 
@@ -48,6 +49,9 @@ function startOfferExpiryJob(): void {
 
 app.listen(PORT, () => {
   process.stdout.write(` Aptely API running on port ${PORT} [${env.NODE_ENV}]\n`);
+
+  // Log columns the code expects but the database lacks (unapplied migrations)
+  void checkDatabaseSchema();
 
   // Start background email queue processor (runs every 5 minutes)
   void startEmailQueueProcessor();

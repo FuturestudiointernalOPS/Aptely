@@ -9,20 +9,6 @@ import { AUTH_INTERNAL, type ApiPath } from "@/lib/routes";
 
 const isDev = process.env.NODE_ENV !== "production";
 
-// Direct backend URL (for server-side use only — apiServer.ts)
-// Client-side code should use apiFetch which routes through /api/backend proxy.
-const DEV_FALLBACK_API_URL = "http://localhost:4000";
-
-function normalizeApiUrl(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  return trimmed.replace(/\/+$/, "");
-}
-
-export const API_URL = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL)
-  ?? (isDev ? DEV_FALLBACK_API_URL : undefined);
-
 // Client-side proxy base — all apiFetch calls go through this Next.js API route.
 // The proxy reads the httpOnly hr_access_token cookie server-side and forwards to backend.
 const PROXY_BASE = "/api/backend";
