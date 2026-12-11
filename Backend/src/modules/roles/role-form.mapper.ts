@@ -125,8 +125,8 @@ export function deriveRoleFieldsFromFullForm(fullForm?: UnknownRecord): {
     ?? "Untitled Role";
 
   const description =
-    firstNonEmptyString(fullForm, ["mission90Day", "mission", "description"])
-    ?? pickNestedString(fullForm, ["mission", "context"], ["mission90Day", "description", "summary"]);
+    firstNonEmptyString(fullForm, ["description", "mission90Day", "mission"])
+    ?? pickNestedString(fullForm, ["mission", "context"], ["description", "summary", "mission90Day"]);
   const location = buildLocation(fullForm);
   const type =
     firstNonEmptyString(fullForm, ["type", "contractType", "employmentType"])

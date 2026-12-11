@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, apiSend } from "@/lib/apiHelper";
 import { useAuth } from "@/lib/auth";
-import { getClientLocale, t } from "@/lib/i18n";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
 import {
   AlertCircle, CheckCircle, Loader2, Briefcase, MapPin, ArrowRight, Plus, Trash2, Building2, Clock, Send, FileText
 } from "lucide-react";
@@ -182,7 +182,7 @@ export default function PublicApplyPage() {
   }, [gateChecked, user]);
 
   useEffect(() => {
-    if (!shareLink || !gateChecked) return;
+    if (!shareLink) return;
     const fetchRole = async () => {
       try {
         const roleData = await apiFetch(rolePublicApi(shareLink), "none") as Record<string, unknown> | null;
@@ -209,15 +209,15 @@ export default function PublicApplyPage() {
       }
     };
     fetchRole();
-  }, [shareLink, gateChecked]);
+  }, [shareLink]);
 
   useEffect(() => {
     if (!success) return;
     const timer = setTimeout(() => {
-      router.push(ROUTES.candidate.dashboard);
+      router.push(localizePath(ROUTES.candidate.dashboard, locale));
     }, 3000);
     return () => clearTimeout(timer);
-  }, [success, router]);
+  }, [success, router, locale]);
 
   const handleSubmit = async () => {
     setError(null);
@@ -275,7 +275,6 @@ export default function PublicApplyPage() {
 
     try {
       const apiPath = applicationPublicApi(shareLink as string);
-      console.log("[apply] submitting to:", apiPath, "shareLink:", shareLink);
       await apiSend(apiPath, {
         method: "POST",
         body: formData as unknown as BodyInit,
@@ -330,9 +329,10 @@ export default function PublicApplyPage() {
 
   /* ── Loading / gate states ── */
 
-  // Auth gate must come before loadingRole check — anonymous users never trigger role fetch
-  if (!user && !authLoading) {
-    const redirectPath = applyPath(shareLink);
+  // The offer itself is public; an account is only required once the visitor chooses to apply.
+  if (showForm && !user && !authLoading) {
+    const redirectPath = localizePath(applyPath(shareLink), locale);
+    const institutionName = (role?.institution as { name?: string | null } | null | undefined)?.name;
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-deep)] p-4">
         <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-8 max-w-sm w-full text-center space-y-5 shadow-xl">
@@ -342,20 +342,20 @@ export default function PublicApplyPage() {
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)] mb-1">{tr("apply.public.applyTo", "Postuler pour")}</p>
             <h1 className="text-xl font-bold text-[var(--text-primary)]">{role?.title ? String(role.title) : tr("apply.public.thisRole", "ce poste")}</h1>
-            {!!role && 'institutionName' in role && (role as any).institutionName ? (
-              <p className="text-sm text-[var(--text-secondary)] mt-1">{String((role as any).institutionName)}</p>
+            {institutionName ? (
+              <p className="text-sm text-[var(--text-secondary)] mt-1">{institutionName}</p>
             ) : null}
           </div>
           <p className="text-sm text-[var(--text-muted)]">{tr("apply.public.needAccount", "Vous devez avoir un compte pour postuler.")}</p>
           <div className="flex flex-col gap-3">
             <a
-              href={`${ROUTES.register}?redirect=${encodeURIComponent(redirectPath)}`}
+              href={localizePath(`${ROUTES.register}?redirect=${encodeURIComponent(redirectPath)}`, locale)}
               className="w-full py-3 bg-[var(--accent)] text-white font-bold rounded-xl text-sm hover:opacity-90 transition-all text-center block"
             >
               {tr("apply.public.createAccount", "Créer un compte")}
             </a>
             <a
-              href={createAuthRedirect(redirectPath)}
+              href={localizePath(createAuthRedirect(redirectPath), locale)}
               className="w-full py-3 border border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text-primary)] font-semibold rounded-xl text-sm hover:border-[var(--accent)] transition-all text-center block"
             >
               {tr("apply.public.alreadyAccount", "J'ai déjà un compte")}
@@ -366,7 +366,7 @@ export default function PublicApplyPage() {
     );
   }
 
-  if (!gateChecked) {
+  if (showForm && !gateChecked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-deep)]">
         <Loader2 className="w-8 h-8 text-[var(--accent)] animate-spin" />
@@ -418,7 +418,7 @@ export default function PublicApplyPage() {
             <p className="text-xs text-gray-400 mt-3">{tr("apply.public.success.redirecting", "Redirecting to your dashboard…")}</p>
           </div>
           <button
-            onClick={() => router.push(ROUTES.candidate.dashboard)}
+            onClick={() => router.push(localizePath(ROUTES.candidate.dashboard, locale))}
             className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-4 rounded-xl transition-colors"
           >
             {tr("apply.public.goToDashboard", "Go to my dashboard")}
@@ -460,6 +460,8 @@ export default function PublicApplyPage() {
         Contract: tr("apply.public.type.contract", "Contrat"),
         INTERNSHIP: tr("apply.public.type.internship", "Stage"),
         Internship: tr("apply.public.type.internship", "Stage"),
+        CDI: tr("apply.public.type.cdi", "CDI"),
+        APPRENTICESHIP: tr("apply.public.type.apprenticeship", "Alternance"),
         "Trial-to-hire": tr("discover.type.Trial-to-hire", "Essai avant embauche"),
       };
       return map[val] || val;
