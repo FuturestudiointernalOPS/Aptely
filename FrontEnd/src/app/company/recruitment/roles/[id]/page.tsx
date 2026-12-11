@@ -34,8 +34,10 @@ import {
     Save,
     RefreshCcw,
     Calendar,
+    Rocket,
 } from "lucide-react";
 import Link from "next/link";
+import { publishRoleAction } from "../actions";
 import { getClientLocale, localizePath, t } from "@/lib/i18n";
 import { ROUTES, appInterviewPath, appReportPath, roleFinalizeListPath, candidateInterviewsPath, rolePath, roleWithAppPath } from "@/lib/routes";
 import ApplicationDrawer from "./ApplicationDrawer";
@@ -187,6 +189,8 @@ export default function RoleApplicationsPage() {
     const { hasPermission } = useWorkspace();
     const canEditRole = hasPermission("roles.update");
     const [sheetSaving, setSheetSaving] = useState(false);
+    const [publishing, setPublishing] = useState(false);
+    const [publishError, setPublishError] = useState<string | null>(null);
     const [nameRole, setNameRole] = useState("");
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
@@ -253,6 +257,30 @@ export default function RoleApplicationsPage() {
         loadData();
      
     }, [id]);
+
+    const handlePublish = async () => {
+        if (!role || publishing) return;
+        setPublishError(null);
+        if (role.metadataMissing || !role.title || !role.location || !role.description) {
+            setPublishError(t(locale, "roles.dashboard.publishMissingFields", "Complétez la fiche de poste (titre, description, localisation) avant de publier."));
+            setSheetOpen(true);
+            return;
+        }
+        setPublishing(true);
+        try {
+            const ok = await publishRoleAction(role.roleId);
+            if (!ok) {
+                setPublishError(t(locale, "roles.dashboard.publishFailed", "La publication a échoué. Réessayez."));
+                return;
+            }
+            await loadData();
+            router.refresh();
+        } catch {
+            setPublishError(t(locale, "roles.dashboard.publishFailed", "La publication a échoué. Réessayez."));
+        } finally {
+            setPublishing(false);
+        }
+    };
 
     // Auto-refresh while matching runs. Polls when the evaluation was launched from
     // this page (evaluating) OR when apps are already ANALYSING (evaluation launched
@@ -601,6 +629,22 @@ export default function RoleApplicationsPage() {
                 </div>
                 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 relative z-10">
+                    {role.status === "DRAFT" && canEditRole && (
+                        <div className="flex flex-col gap-2 min-w-0">
+                            <button
+                                type="button"
+                                onClick={handlePublish}
+                                disabled={publishing}
+                                className="w-full sm:w-auto px-5 py-3 sm:px-6 sm:py-4 rounded-2xl font-bold flex items-center justify-center gap-2 bg-[var(--accent)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+                            >
+                                {publishing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Rocket className="w-5 h-5" />}
+                                {t(locale, "roles.management.publish", "Publish")}
+                            </button>
+                            {publishError && (
+                                <p role="alert" className="text-xs font-medium text-red-400 max-w-xs">{publishError}</p>
+                            )}
+                        </div>
+                    )}
                     <button
                         onClick={copyRoleLink}
                         disabled={role.status !== "ACTIVE"}

@@ -498,10 +498,12 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                                 onChange={e => setFormData({ ...formData, type: e.target.value, typeOther: e.target.value === 'other' ? formData.typeOther : '' })}
                             >
                                 <option value="">{t(locale, 'roles.option.selectType', 'Select type')}</option>
+                                <option value="CDI">{t(locale, 'roles.option.type.cdi', 'CDI (permanent)')}</option>
                                 <option value="Full-time">{t(locale, 'roles.option.type.fullTime', 'Full-time')}</option>
                                 <option value="Contract">{t(locale, 'roles.option.type.contract', 'Contract')}</option>
                                 <option value="Freelance">{t(locale, 'roles.option.type.freelance', 'Freelance')}</option>
                                 <option value="Internship">{t(locale, 'roles.option.type.internship', 'Internship')}</option>
+                                <option value="APPRENTICESHIP">{t(locale, 'roles.option.type.apprenticeship', 'Apprenticeship')}</option>
                                 <option value="other">{t(locale, 'roles.option.other', 'Other')}</option>
                             </select>
                             {formData.type === 'other' && (
