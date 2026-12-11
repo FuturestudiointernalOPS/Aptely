@@ -3,6 +3,7 @@
 **Date :** 2026-12-11 (constats de l'audit du 10/12/2026)
 **IDs de l'audit :** S6, S7, P11, P19, A1-18, P20
 **Statut :** **Corrigé** (commit `e205d32`, Vague 1, agent 1D). Les ~40 autres usages d'`apiFetch` sans `isApiSuccess` : **Reporté** (fiche 57).
+**Vérification navigateur (11/12/2026 vers 15h45) :** après déconnexion, `/fr/company/dashboard` redirige vers `/fr/login?redirect=…` (S6, A1-18). Les écrans « Accès refusé » (`/fr/admin`, `/fr/company/employees` en candidat) n'ont pas été rejoués.
 **Solution :** [`solutions/43-gardes-front-acces-pages-protegees-et-apifetch.md`](../solutions/43-gardes-front-acces-pages-protegees-et-apifetch.md)
 
 > Numéros de ligne au moment de l'audit (commit `89fa6df`).

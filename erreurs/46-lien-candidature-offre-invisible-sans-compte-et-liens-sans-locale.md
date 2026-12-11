@@ -2,7 +2,7 @@
 
 **Date :** 2026-12-11 (constats de l'audit du 10/12/2026)
 **IDs de l'audit :** P2, A1-10 (partie affichage), P15
-**Statut :** **En cours** (Phase 2 ; statut à confirmer). L'enrichissement du contenu de l'offre (compétences, télétravail, salaire) est **Reporté** (fiche 52).
+**Statut :** **Corrigé** (commit `b037848`, Phase 2 ; vérifié en navigateur le 11/12/2026 vers 15h45). P15 hors page de candidature (navigation candidat, lien de recommandation par email) : **Reporté**. L'enrichissement du contenu de l'offre (compétences, télétravail, salaire) est **Reporté** (fiche 52).
 **Solution :** [`solutions/46-lien-candidature-offre-invisible-sans-compte-et-liens-sans-locale.md`](../solutions/46-lien-candidature-offre-invisible-sans-compte-et-liens-sans-locale.md)
 
 > Numéros de ligne au moment de l'audit (commit `89fa6df`).
@@ -31,4 +31,12 @@ Liens `/register?…`, `/login?…` sur la page de candidature ; lien de recomma
 - La redirection de `FrontEnd/middleware.ts` rattrape le cas (d'où la gravité Mineur), mais la règle du projet est `localizePath(path, locale)` partout.
 
 ## Statut
-**En cours.** Tests en préparation (non commités au 11/12 15h30) : `FrontEnd/src/app/apply/[shareLink]/page.test.tsx`, `Backend/tests/unit/role-form-mapper.test.ts`.
+| Point | Statut |
+|---|---|
+| Offre visible sans compte, portail seulement au clic « Postuler » (P2, A1-10) | Corrigé (`b037848`, vérifié en navigateur) |
+| Nom d'entreprise (`institution.name`) et vraie description | Corrigé (`b037848`, vérifié en navigateur) |
+| Liens et redirections localisés sur la page de candidature (P15) | Corrigé (`b037848`, vérifié en navigateur) |
+| Navigation candidat sans `localizePath` (`FrontEnd/src/components/Sidebar.tsx`, `candidateNavigation`, vers les l.283-291 au 11/12) | Reporté |
+| Lien de recommandation envoyé par email sans locale (`Backend/src/modules/vault/vault.controller.ts:373` au 11/12) | Reporté |
+
+Tests : `FrontEnd/src/app/apply/[shareLink]/page.test.tsx`, `Backend/tests/unit/role-form-mapper.test.ts`.

@@ -2,7 +2,7 @@
 
 **Date :** 2026-12-11 (constat de l'audit du 10/12/2026)
 **IDs de l'audit :** A1-10 (partie contenu), P2 (partie contenu)
-**Statut :** **Reporté**. La partie « offre invisible sans compte » est traitée à part (fiche 46, En cours).
+**Statut :** **Reporté**. La partie « offre invisible sans compte » est traitée à part (fiche 46, Corrigé, à vérifier).
 
 > Numéros de ligne au moment de l'audit (commit `89fa6df`).
 

@@ -3,6 +3,7 @@
 **Date :** 2026-12-11 (constats de l'audit du 10/12/2026)
 **IDs de l'audit :** A1-01, S1, S2, P7, N3, S11
 **Statut :** **Corrigé, à vérifier** (code, commit `e205d32`, Vague 1, agent 1A). Durée du jeton d'accès à 15 min : **À faire par vous (action manuelle)**, voir fiche 49.
+**Vérification navigateur (11/12/2026 vers 15h45) :** déconnexions founder et candidat vérifiées, puis `/fr/company/dashboard` redirige vers `/fr/login?redirect=…`. Le changement de mot de passe n'a pas été testé en navigateur (d'où « à vérifier »).
 **Solution :** [`solutions/40-securite-sessions-logout-et-mot-de-passe.md`](../solutions/40-securite-sessions-logout-et-mot-de-passe.md)
 
 > Les numéros de ligne ci-dessous sont ceux du code **au moment de l'audit** (commit `89fa6df`).

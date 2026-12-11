@@ -2,7 +2,7 @@
 
 **Date :** 2026-12-11 (constats de l'audit du 10/12/2026)
 **IDs de l'audit :** A1-08, A1-09
-**Statut :** **En cours** (Phase 2 ; statut à confirmer)
+**Statut :** **Corrigé** (commit `2df145b`, Phase 2 ; vérifié en navigateur le 11/12/2026 vers 15h45)
 **Solution :** [`solutions/48-publication-offre-sans-bouton-publier-et-contrats-francais.md`](../solutions/48-publication-offre-sans-bouton-publier-et-contrats-francais.md)
 
 > Numéros de ligne au moment de l'audit (commit `89fa6df`).
@@ -28,4 +28,4 @@ Le sélecteur de contrat propose Full-time / Contract / Freelance / Internship /
 `FrontEnd/src/components/RoleDnaForm.tsx:501-505` : liste d'options pensée pour le marché anglophone.
 
 ## Statut
-**En cours.**
+**Corrigé** (commit `2df145b`, vérifié en navigateur le 11/12/2026 vers 15h45) : bouton « Publier » sur la fiche brouillon (permission `roles.update`), options CDI et Alternance. Test : `FrontEnd/src/app/company/recruitment/roles/[id]/page.test.tsx`. Restent hors périmètre : CDD, filtres `CONTRACT_TYPES` de `/offers` et `/candidate/opportunities` sans CDI ni Alternance (voir la fiche solution).

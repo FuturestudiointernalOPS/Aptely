@@ -2,7 +2,7 @@
 
 **Date :** 2026-12-11 (constats de l'audit du 10/12/2026)
 **IDs de l'audit :** N1 + A1-07, N2, A1-05
-**Statut :** **En cours** (Phase 2, correction en cours par un autre agent ; statut à confirmer)
+**Statut :** **Corrigé** (commit `a5b369e`, Phase 2 ; vérifié en navigateur le 11/12/2026 vers 15h45)
 **Solution :** [`solutions/45-matching-candidature-jamais-analysee-et-score-sans-rapport.md`](../solutions/45-matching-candidature-jamais-analysee-et-score-sans-rapport.md)
 
 > Numéros de ligne au moment de l'audit (commit `89fa6df`). C'est le cœur de la promesse « Evidence > Claims » : un score doit toujours être accompagné d'un rapport.
@@ -38,4 +38,9 @@ Score de 91 % affiché sans aucun rapport IA.
 - Rapport IA contradictoire (« 4 ans » puis « 6 ans », A1-06, non vérifiable) : **Reporté** (fiche 55).
 
 ## Statut
-**En cours.** Tests automatisés en préparation (non commités au 11/12 15h30) : `Backend/tests/unit/matching-public-apply.test.ts`, `Backend/tests/unit/matching-service.test.ts`.
+**Corrigé** (commit `a5b369e`, vérifié en navigateur le 11/12/2026 vers 15h45) :
+- N1 / A1-07 : candidature publique insérée en `ANALYSING`, donc analysée automatiquement.
+- N2 : run demandé pendant un run actif rejoué une fois à la fin du run.
+- A1-05 : en erreur, retour en `PENDING` sans score ; `FINISHED` + score écrits seulement après le rapport.
+
+Tests : `Backend/tests/unit/matching-public-apply.test.ts`, `Backend/tests/unit/matching-service.test.ts`. Limites (verrou en mémoire, pas de statut `FAILED`) : voir la fiche solution.

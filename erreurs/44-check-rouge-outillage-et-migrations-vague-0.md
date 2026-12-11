@@ -2,7 +2,7 @@
 
 **Date :** 2026-12-11 (constats de l'audit du 10/12/2026, Partie A §7)
 **IDs de l'audit :** A1-02 / P1, A1-03, A1-04 (côté outillage), Top 10 action n°1, « remettre `npm run check` au vert »
-**Statut :** **Corrigé** (commit `59fe8d2`, Vague 0). Migrations 140 à 145 appliquées sur staging le 11/12/2026 : **Corrigé, à vérifier** par un test réel d'inscription et d'invitation (fiches 02 et 11).
+**Statut :** **Corrigé** (commit `59fe8d2`, Vague 0). Migrations 140 à 145 appliquées sur staging le 11/12/2026 : **Corrigé, à vérifier** par un test réel d'inscription et d'invitation (fiches 02 et 11). Le test de fumée du 11/12/2026 a utilisé les comptes de démo : ni inscription ni invitation n'ont été testées.
 **Solution :** [`solutions/44-check-rouge-outillage-et-migrations-vague-0.md`](../solutions/44-check-rouge-outillage-et-migrations-vague-0.md)
 
 ## Problème 1 — Le hook pre-push serait rouge pour 4 raisons

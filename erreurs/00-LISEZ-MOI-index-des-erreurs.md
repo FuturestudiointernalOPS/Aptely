@@ -40,15 +40,15 @@ Statuts possibles : **Corrigé**, **Corrigé, à vérifier**, **En cours**, **À
 
 | Fichier | Problème | IDs | Statut |
 |---|---|---|---|
-| `40-securite-sessions-logout-et-mot-de-passe.md` | Déconnexion aléatoire, jetons non révocables, changement de mot de passe sans l'ancien et cassé | A1-01, S1, S2, P7, N3, S11 | **Corrigé, à vérifier** (`e205d32`) ; JWT 900 s : **À faire par vous** |
+| `40-securite-sessions-logout-et-mot-de-passe.md` | Déconnexion aléatoire, jetons non révocables, changement de mot de passe sans l'ancien et cassé | A1-01, S1, S2, P7, N3, S11 | **Corrigé, à vérifier** (`e205d32` ; déconnexion vérifiée en navigateur le 11/12) ; JWT 900 s : **À faire par vous** |
 | `41-isolation-multi-entreprises-idor-et-fuites.md` | Accès aux données d'une autre entreprise (onboarding, entretiens, share-link), `/health`, espace personnel, messages internes | S3, S4, S5, S14, S15, S16 (S13) | **Corrigé** (`e205d32`) ; S13 : **Reporté** |
 | `42-vault-profil-public-badges-recommandations-rgpd.md` | CV exposé sur le profil public, lien non révocable, auto-recommandation, injection HTML, badges trompeurs, pas d'export RGPD | P3, P4, P5, P6, P8, P9, N4, S8, S9, S10 | **Corrigé, à vérifier** (`e205d32` + migration 145 appliquée) |
-| `43-gardes-front-acces-pages-protegees-et-apifetch.md` | Pages protégées ouvertes sans session, crash `/admin`, « 0 employés », « Accès refusé » au lieu du login | S6, S7, P11, P19, A1-18, P20 | **Corrigé** (`e205d32`) |
+| `43-gardes-front-acces-pages-protegees-et-apifetch.md` | Pages protégées ouvertes sans session, crash `/admin`, « 0 employés », « Accès refusé » au lieu du login | S6, S7, P11, P19, A1-18, P20 | **Corrigé** (`e205d32` ; redirections vers le login vérifiées en navigateur le 11/12) |
 | `44-check-rouge-outillage-et-migrations-vague-0.md` | `npm run check` rouge (knip, cross-env, lint), script de migrations non rejouable, pas de contrôle de schéma | A1-02, A1-03, A1-04 (outillage) | **Corrigé** (`59fe8d2`) ; migrations staging : **Corrigé, à vérifier** |
-| `45-matching-candidature-jamais-analysee-et-score-sans-rapport.md` | Candidature jamais analysée, ignorée pendant un run, score sans rapport ou 0 en cas d'erreur | N1, A1-07, N2, A1-05 | **En cours** |
-| `46-lien-candidature-offre-invisible-sans-compte-et-liens-sans-locale.md` | Offre invisible sans compte sur le lien de candidature, liens sans `/fr` | P2, A1-10, P15 | **En cours** |
-| `47-brief-ia-candidat-divulgue-role-dna-interne.md` | Brief IA du candidat en anglais, 3e personne, divulgue le Role DNA interne | P10, S12 | **En cours** |
-| `48-publication-offre-sans-bouton-publier-et-contrats-francais.md` | Pas de bouton Publier sur la fiche, pas de CDI / alternance | A1-08, A1-09 | **En cours** |
+| `45-matching-candidature-jamais-analysee-et-score-sans-rapport.md` | Candidature jamais analysée, ignorée pendant un run, score sans rapport ou 0 en cas d'erreur | N1, A1-07, N2, A1-05 | **Corrigé** (`a5b369e`, vérifié en navigateur) |
+| `46-lien-candidature-offre-invisible-sans-compte-et-liens-sans-locale.md` | Offre invisible sans compte sur le lien de candidature, liens sans `/fr` | P2, A1-10, P15 | **Corrigé** (`b037848`, vérifié en navigateur) ; P15 hors page de candidature : **Reporté** |
+| `47-brief-ia-candidat-divulgue-role-dna-interne.md` | Brief IA du candidat en anglais, 3e personne, divulgue le Role DNA interne | P10, S12 | **Corrigé** (`dd86c7d`, vérifié en navigateur) |
+| `48-publication-offre-sans-bouton-publier-et-contrats-francais.md` | Pas de bouton Publier sur la fiche, pas de CDI / alternance | A1-08, A1-09 | **Corrigé** (`2df145b`, vérifié en navigateur) |
 | `49-actions-manuelles-supabase-jwt-redirect-buckets-cron.md` | JWT 900 s, rotation du mot de passe de la base, Redirect URLs, buckets, cron des rappels, migrations prod | S2, divers | **À faire par vous (action manuelle)** |
 | `50-candidature-aucune-confirmation-ni-email-au-candidat.md` | Aucune confirmation ni email après candidature | P12 | **Reporté** |
 | `51-offre-expiree-toujours-ouverte-aux-candidatures.md` | Offre expirée encore active et ouverte | A1-16 | **Reporté** |
@@ -59,6 +59,7 @@ Statuts possibles : **Corrigé**, **Corrigé, à vérifier**, **En cours**, **À
 | `56-score-visible-par-le-candidat-et-compteurs-dashboard.md` | Score « 0 % » et compteurs incohérents sur le dashboard candidat | P13 | **Reporté** (décision produit) |
 | `57-apifetch-sans-isapisuccess-faux-etats-vides.md` | ~40 usages d'`apiFetch` sans `isApiSuccess` | S7 (suite) | **Reporté** |
 | `58-vague-3-ux-entreprise-candidat-i18n-rh-tarifs-vault.md` | UX entreprise/candidat, i18n, import CSV RH, FAQ `/tarifs`, bucket `vault-proofs` public | A1-11 à A1-14, A1-19, P22… | **Reporté** |
+| `59-anomalies-test-de-fumee-2026-12-11.md` | Petites anomalies du test de fumée du 11/12 (pré-remplissage, enum brut, « 0/0 Analysés », redirect hérité, statut incohérent, pas de champ description, pas de toast) | nouvelles (SM-1 à SM-7) | **Reporté** |
 
 ## Ordre de lecture conseillé
 
@@ -70,5 +71,6 @@ puis 40 à 43 (sécurité, Vague 1).
 
 ## Rappel
 
-Les corrections de l'audit sont commitées : `59fe8d2` (Vague 0) et `e205d32` (Vague 1). Les fiches 45 à 48
-décrivent des corrections en cours, non commitées au 11/12/2026 15h30.
+Les corrections de l'audit sont commitées : `59fe8d2` (Vague 0), `e205d32` (Vague 1), puis Phase 2 :
+`a5b369e` (fiche 45), `b037848` (fiche 46), `dd86c7d` (fiche 47), `2df145b` (fiche 48). Les fiches 45 à 48
+ont été vérifiées par un test de fumée navigateur le 11/12/2026 (voir fiche 59 et `solutions/PASSATION.md`).
