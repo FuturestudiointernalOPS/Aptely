@@ -321,7 +321,7 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
   // 6. Create Application record
   const insertPayload: any = {
     role_id: role.id,
-    status: "PENDING",
+    status: "ANALYSING",
     dna_snapshot: finalDnaSnapshot,
   };
   
@@ -363,7 +363,7 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
   res.status(202).json({
     message: "Application accepted and pending HR review or AI evaluation",
     applicationId: appData.id,
-    status: "PENDING",
+    status: "ANALYSING",
     poll: {
       endpoint: `/applications/public/status/${appData.id}`,
       intervalMs: 5000,
