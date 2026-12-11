@@ -1,7 +1,8 @@
 # Erreur 2 : l'inscription échoue en 500 (« Failed to create OTP »), migrations 140 à 144 absentes
 
 **Date :** 2026-12-03
-**Statut :** **NON corrigé : une action de votre part est nécessaire** (je n'ai pas d'accès à la base)
+**Statut (mise à jour du 11/12/2026) :** **Corrigé, à vérifier.** Les migrations 140 à 145 ont été appliquées sur la base de staging le 11/12/2026 vers 15h20 (plus aucune colonne manquante). Reste à confirmer par une inscription réelle. Voir aussi `44-check-rouge-outillage-et-migrations-vague-0.md` et `49-actions-manuelles-supabase-jwt-redirect-buckets-cron.md` (production).
+**Statut initial :** NON corrigé : une action de votre part était nécessaire
 **Fichier fourni :** `erreurs/appliquer-migrations-140-a-144.sql`
 
 ## Ce que vous verrez après la correction n°1

@@ -24,5 +24,6 @@
 - Rejeu navigateur sur `/fr/company/settings/hr` et `/fr/company/settings/settings`.
 
 ## Statut
+- **Mise à jour du 11/12/2026 : Corrigé, à vérifier.** La migration 144 (avec 140 à 145) a été appliquée sur la base de staging le 11/12/2026 vers 15h20. Reste à confirmer par une invitation réelle (création du lien + envoi d'une invitation RH).
 - **UI Frontend : Corrigé** (affichage clair de l'erreur dans la modale et suppression du faux lien `/join/`).
 - **Erreur 500 `/institution/invitations` : À faire côté base** — le propriétaire du projet doit exécuter `erreurs/appliquer-migrations-140-a-144.sql` (en particulier la migration 144 sur `institution_invitations`) dans le SQL Editor de Supabase staging.
