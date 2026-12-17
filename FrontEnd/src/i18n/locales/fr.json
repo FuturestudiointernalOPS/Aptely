@@ -4545,5 +4545,8 @@
   "individual.export.myDataDesc": "Téléchargez une copie de vos données : profil, Talent DNA, Vault, recommandations reçues et candidatures.",
   "individual.export.downloadData": "Télécharger mes données (JSON)",
   "individual.export.dataExportFailed": "Impossible de préparer l'export de vos données. Réessayez.",
-  "access.denied.goToMySpace": "Aller à mon espace"
+  "access.denied.goToMySpace": "Aller à mon espace",
+  "apply.public.success.emailHint": "Un e-mail de confirmation vous a été envoyé. Vous pouvez aussi ouvrir votre espace candidat ci-dessous.",
+  "apply.public.closed.title": "Candidatures closes",
+  "apply.public.closed.description": "Cette offre n'accepte plus de candidatures."
 }

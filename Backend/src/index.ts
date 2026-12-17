@@ -47,6 +47,26 @@ function startOfferExpiryJob(): void {
   setInterval(() => void runOfferExpiryJob(), 60 * 60 * 1000);
 }
 
+async function runRoleExpiryJob(): Promise<void> {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const { error } = await supabaseAdmin
+    .from("roles")
+    .update({ status: "CLOSED" })
+    .eq("status", "ACTIVE")
+    .not("end_date", "is", null)
+    .lt("end_date", today.toISOString());
+
+  if (error) {
+    process.stderr.write(`[role-expiry] ${error.message}\n`);
+  }
+}
+
+function startRoleExpiryJob(): void {
+  void runRoleExpiryJob();
+  setInterval(() => void runRoleExpiryJob(), 60 * 60 * 1000);
+}
+
 app.listen(PORT, () => {
   process.stdout.write(` Aptely API running on port ${PORT} [${env.NODE_ENV}]\n`);
 
@@ -64,4 +84,7 @@ app.listen(PORT, () => {
 
   // Auto-complete SCHEDULED interviews past their scheduled_at (runs hourly)
   startInterviewExpiryJob();
+
+  // Close ACTIVE roles whose end_date is in the past (runs hourly)
+  startRoleExpiryJob();
 });

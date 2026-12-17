@@ -211,14 +211,6 @@ export default function PublicApplyPage() {
     fetchRole();
   }, [shareLink]);
 
-  useEffect(() => {
-    if (!success) return;
-    const timer = setTimeout(() => {
-      router.push(localizePath(ROUTES.candidate.dashboard, locale));
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [success, router, locale]);
-
   const handleSubmit = async () => {
     setError(null);
     if (!identity.fullName) {
@@ -415,7 +407,12 @@ export default function PublicApplyPage() {
               <span className="font-semibold text-gray-800">{(role?.institution as { name?: string })?.name}</span>.{" "}
               {tr("apply.public.success.followup", "We will review your profile and get back to you.")}
             </p>
-            <p className="text-xs text-gray-400 mt-3">{tr("apply.public.success.redirecting", "Redirecting to your dashboard…")}</p>
+            <p className="text-xs text-gray-400 mt-3">
+              {tr(
+                "apply.public.success.emailHint",
+                "Un e-mail de confirmation vous a été envoyé. Vous pouvez aussi ouvrir votre espace candidat ci-dessous."
+              )}
+            </p>
           </div>
           <button
             onClick={() => router.push(localizePath(ROUTES.candidate.dashboard, locale))}
@@ -613,16 +610,27 @@ export default function PublicApplyPage() {
               </ul>
             </div>
 
-            {/* Apply Button */}
+            {/* Apply Button — or closed notice when the role end date has passed */}
             <div className="pt-4">
-              <button
-                type="button"
-                onClick={() => setShowForm(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-8 py-3.5 text-base font-bold text-white hover:opacity-90 transition-all shadow-sm"
-              >
-                <Send className="w-5 h-5" />
-                {tr("apply.public.applyNow", "Postuler pour ce poste")}
-              </button>
+              {role.is_open_for_applications === false ? (
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4">
+                  <p className="font-semibold text-[var(--text)]">
+                    {tr("apply.public.closed.title", "Candidatures closes")}
+                  </p>
+                  <p className="text-sm text-[var(--text-muted)] mt-1">
+                    {tr("apply.public.closed.description", "Cette offre n'accepte plus de candidatures.")}
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(true)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-8 py-3.5 text-base font-bold text-white hover:opacity-90 transition-all shadow-sm"
+                >
+                  <Send className="w-5 h-5" />
+                  {tr("apply.public.applyNow", "Postuler pour ce poste")}
+                </button>
+              )}
             </div>
           </div>
         </div>

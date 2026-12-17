@@ -126,6 +126,12 @@ describe("DEFAULT_PERMISSIONS matrix", () => {
     expect(DEFAULT_PERMISSIONS.HR_LEAD).not.toContain("members.manage");
     expect(DEFAULT_PERMISSIONS.HR_LEAD).not.toContain("roles.delete");
   });
+
+  it("HR does not get compensation.manage by default (decision #5)", () => {
+    expect(DEFAULT_PERMISSIONS.HR_LEAD).not.toContain("compensation.manage");
+    expect(DEFAULT_PERMISSIONS.OWNER).toContain("compensation.manage");
+    expect(DEFAULT_PERMISSIONS.ADMIN).toContain("compensation.manage");
+  });
 });
 
 describe("computeEffectivePermissions", () => {

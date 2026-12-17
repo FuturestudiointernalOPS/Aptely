@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
 import { asyncHandler } from "@/utils/helpers";
-import { deriveRoleFieldsFromFullForm } from "./role-form.mapper";
+import { deriveRoleFieldsFromFullForm, isRoleOpenForApplications } from "./role-form.mapper";
 
 const PAGE_SIZE = 20;
 // Upper bound on rows scanned when search filters are applied in memory.
@@ -83,7 +83,7 @@ export const getPublicRole = asyncHandler(async (req: Request, res: Response) =>
 
   const { data, error } = await supabaseAdmin
     .from("roles")
-    .select("id, status, share_link, created_at, role_dna(full_form_json), institution:institutions(name, logo_url)")
+    .select("id, status, share_link, created_at, end_date, role_dna(full_form_json), institution:institutions(name, logo_url)")
     .eq("share_link", shareLink)
     .eq("status", "ACTIVE")
     .maybeSingle();
@@ -95,9 +95,11 @@ export const getPublicRole = asyncHandler(async (req: Request, res: Response) =>
   const roleDna = Array.isArray((data as any).role_dna) ? (data as any).role_dna[0] : (data as any).role_dna;
   const fullForm = roleDna?.full_form_json || {};
   const derived = deriveRoleFieldsFromFullForm(fullForm);
+  const endDate = (data as { end_date?: string | null }).end_date ?? derived.endDate;
   const institution = Array.isArray((data as any).institution)
     ? (data as any).institution[0]
     : (data as any).institution;
+  const open = isRoleOpenForApplications(data.status, endDate);
 
   // Minimal public DTO — never spread the full role row (compensation/DNA internals).
   res.status(200).json({
@@ -107,12 +109,12 @@ export const getPublicRole = asyncHandler(async (req: Request, res: Response) =>
       share_link: data.share_link,
       created_at: data.created_at,
       status: data.status,
-      is_open_for_applications: true,
+      is_open_for_applications: open,
       title: derived.title,
       description: derived.description,
       location: derived.location,
       type: derived.type,
-      end_date: derived.endDate,
+      end_date: endDate,
       application_form: derived.applicationForm,
       institution: institution
         ? { name: institution.name ?? null, logo_url: institution.logo_url ?? null }

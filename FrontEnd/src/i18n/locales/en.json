@@ -4545,5 +4545,8 @@
   "individual.export.myDataDesc": "Download a copy of your data: profile, Talent DNA, Vault, endorsements received and applications.",
   "individual.export.downloadData": "Download my data (JSON)",
   "individual.export.dataExportFailed": "Could not prepare your data export. Please try again.",
-  "access.denied.goToMySpace": "Go to my space"
+  "access.denied.goToMySpace": "Go to my space",
+  "apply.public.success.emailHint": "A confirmation email has been sent. You can also open your candidate space below.",
+  "apply.public.closed.title": "Applications closed",
+  "apply.public.closed.description": "This role is no longer accepting applications."
 }

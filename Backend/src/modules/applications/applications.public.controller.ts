@@ -6,7 +6,9 @@ import { asyncHandler } from "@/utils/helpers";
 import { uploadFile, STORAGE_BUCKETS, buildStoragePath } from "@/services/storage.service";
 import { createNotification, NOTIF_LINKS, NOTIF_TITLES } from "@/modules/notifications/notifications.service";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
-import { deriveRoleFieldsFromFullForm } from "@/modules/roles/role-form.mapper";
+import { deriveRoleFieldsFromFullForm, isRoleOpenForApplications } from "@/modules/roles/role-form.mapper";
+import { sendApplicationReceivedEmail } from "@/services/email.service";
+import { env } from "@/config/env";
 
 /**
  * Get public role details by share link slug.
@@ -129,7 +131,7 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
   // Try exact match first
   let { data: role, error: roleError } = await supabaseAdmin
     .from("roles")
-    .select("id, status, institution_id, share_link")
+    .select("id, status, institution_id, share_link, end_date")
     .eq("share_link", shareLinkDecoded)
     .maybeSingle();
 
@@ -138,7 +140,7 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     console.log("[applyPublic] exact match failed for:", shareLinkDecoded);
     const ilikeRes = await supabaseAdmin
       .from("roles")
-      .select("id, status, institution_id, share_link")
+      .select("id, status, institution_id, share_link, end_date")
       .ilike("share_link", `%${shareLinkDecoded}%`)
       .maybeSingle();
     role = ilikeRes.data;
@@ -160,6 +162,10 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
 
   if (role.status !== "ACTIVE") {
     throw new AppError(422, "This role is not open for applications");
+  }
+
+  if (!isRoleOpenForApplications(role.status, (role as { end_date?: string | null }).end_date)) {
+    throw new AppError(410, "This role is no longer open for applications");
   }
 
   // 2. Prevent duplicate application for same candidate + role
@@ -370,43 +376,63 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     },
   });
 
-  // Notify institution HR members about new application (fire-and-forget)
-  if (role.institution_id) {
-    void (async () => {
-      try {
-        const { data: roleDnaRow } = await supabaseAdmin
-          .from("role_dna")
-          .select("full_form_json")
-          .eq("role_id", role.id)
-          .maybeSingle();
-        const roleTitle = deriveRoleFieldsFromFullForm(
-          (roleDnaRow?.full_form_json ?? {}) as Record<string, unknown>
-        ).title;
-        const { data: members } = await supabaseAdmin
-          .from("institution_members")
-          .select("user_id")
-          .eq("institution_id", role.institution_id)
-          .in("status", ["OWNER", "ADMIN", "ACTIVE"]);
+  // Notify candidate + institution HR (fire-and-forget)
+  void (async () => {
+    try {
+      const { data: roleDnaRow } = await supabaseAdmin
+        .from("role_dna")
+        .select("full_form_json")
+        .eq("role_id", role.id)
+        .maybeSingle();
+      const roleTitle = deriveRoleFieldsFromFullForm(
+        (roleDnaRow?.full_form_json ?? {}) as Record<string, unknown>
+      ).title;
 
-        if (members && members.length > 0) {
-          await Promise.allSettled(
-            members.map((member) =>
-              createNotification({
-                userId: member.user_id as string,
-                institutionId: role.institution_id,
-                type: "APPLICATION_RECEIVED",
-                title: NOTIF_TITLES.APPLICATION_RECEIVED,
-                body: `${fullName} applied for ${roleTitle}`,
-                link: `${NOTIF_LINKS.companyApplications}/${appData.id}`,
-              })
-            )
-          );
-        }
-      } catch (err: any) {
-        console.warn("[apply] notification fanout failed:", err?.message);
+      let institutionName = "the company";
+      if (role.institution_id) {
+        const { data: institution } = await supabaseAdmin
+          .from("institutions")
+          .select("name")
+          .eq("id", role.institution_id)
+          .maybeSingle();
+        if (institution?.name) institutionName = institution.name as string;
       }
-    })();
-  }
+
+      const locale = (req.headers["x-locale"] === "en" ? "en" : "fr") as "fr" | "en";
+      await sendApplicationReceivedEmail({
+        candidateEmail: contactEmail,
+        candidateName: fullName,
+        roleName: roleTitle,
+        institutionName,
+        locale,
+        dashboardUrl: `${env.FRONTEND_URL}/${locale}/candidate/dashboard`,
+      });
+
+      if (!role.institution_id) return;
+      const { data: members } = await supabaseAdmin
+        .from("institution_members")
+        .select("user_id")
+        .eq("institution_id", role.institution_id)
+        .in("status", ["OWNER", "ADMIN", "ACTIVE"]);
+
+      if (members && members.length > 0) {
+        await Promise.allSettled(
+          members.map((member) =>
+            createNotification({
+              userId: member.user_id as string,
+              institutionId: role.institution_id,
+              type: "APPLICATION_RECEIVED",
+              title: NOTIF_TITLES.APPLICATION_RECEIVED,
+              body: `${fullName} applied for ${roleTitle}`,
+              link: `${NOTIF_LINKS.companyApplications}/${appData.id}`,
+            })
+          )
+        );
+      }
+    } catch (err: any) {
+      console.warn("[apply] notification fanout failed:", err?.message);
+    }
+  })();
 
   // Auto-launch AI matching in background (fire-and-forget)
   const { runMatching } = await import("@/modules/matching/matching.service");

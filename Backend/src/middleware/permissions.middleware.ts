@@ -233,6 +233,7 @@ export const DEFAULT_PERMISSIONS: Record<string, InstitutionPermission[]> = {
     "goals.view", "goals.manage",
     "retention.view", "learning.manage", "compensation.manage",
   ],
+  // Decision #5 (audit 2026-12-10): HR must not manage compensation/salaries by default.
   HR_LEAD: [
     "roles.create", "roles.update",
     "applications.view", "applications.decide",
@@ -241,7 +242,7 @@ export const DEFAULT_PERMISSIONS: Record<string, InstitutionPermission[]> = {
     "interviews.manage", "onboarding.manage",
     "members.view", "employees.view", "employees.manage",
     "goals.view", "goals.manage",
-    "retention.view", "learning.manage", "compensation.manage",
+    "retention.view", "learning.manage",
   ],
 };
 

@@ -332,6 +332,49 @@ function replaceTags(
     .replace(/\{\{role\}\}/gi, role);
 }
 
+export async function sendApplicationReceivedEmail(ctx: {
+  candidateEmail: string;
+  candidateName: string;
+  roleName: string;
+  institutionName: string;
+  locale?: "fr" | "en";
+  dashboardUrl?: string;
+}): Promise<void> {
+  const locale = ctx.locale === "en" ? "en" : "fr";
+  const dash = ctx.dashboardUrl ? safeHttpUrl(ctx.dashboardUrl) : null;
+  const subject =
+    locale === "fr"
+      ? `Candidature reçue — ${ctx.roleName} chez ${ctx.institutionName}`
+      : `Application received — ${ctx.roleName} at ${ctx.institutionName}`;
+  const html =
+    locale === "fr"
+      ? emailWrapper(
+          `<p>Bonjour ${esc(ctx.candidateName)},</p>` +
+            `<p>Nous avons bien reçu votre candidature pour le poste <strong>${esc(ctx.roleName)}</strong> chez <strong>${esc(ctx.institutionName)}</strong>.</p>` +
+            `<p>L'équipe va l'examiner et vous recontactera.</p>` +
+            (dash
+              ? `<p style="margin-top:24px;"><a href="${esc(dash)}" style="color:#FF6B00;">Voir mon espace candidat</a></p>`
+              : "")
+        )
+      : emailWrapper(
+          `<p>Hello ${esc(ctx.candidateName)},</p>` +
+            `<p>We have received your application for <strong>${esc(ctx.roleName)}</strong> at <strong>${esc(ctx.institutionName)}</strong>.</p>` +
+            `<p>The team will review it and get back to you.</p>` +
+            (dash
+              ? `<p style="margin-top:24px;"><a href="${esc(dash)}" style="color:#FF6B00;">Open my candidate space</a></p>`
+              : "")
+        );
+  const text =
+    locale === "fr"
+      ? `Bonjour ${ctx.candidateName},\n\nNous avons bien reçu votre candidature pour ${ctx.roleName} chez ${ctx.institutionName}.\nL'équipe va l'examiner et vous recontactera.${dash ? `\n\nVotre espace : ${dash}` : ""}`
+      : `Hello ${ctx.candidateName},\n\nWe have received your application for ${ctx.roleName} at ${ctx.institutionName}.\nThe team will review it and get back to you.${dash ? `\n\nYour space: ${dash}` : ""}`;
+
+  const result = await sendEmailWithRetry(ctx.candidateEmail, subject, html, text);
+  if (!result.success) {
+    console.warn(`[EMAIL] Application-received email not delivered: ${result.error}`);
+  }
+}
+
 export async function sendApprovalEmail(ctx: CandidateEmailContext): Promise<void> {
   const { candidateEmail, candidateName, roleName, institutionName, customMessage } = ctx;
 

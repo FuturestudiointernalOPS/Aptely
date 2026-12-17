@@ -146,3 +146,17 @@ export function deriveRoleFieldsFromFullForm(fullForm?: UnknownRecord): {
     applicationForm,
   };
 }
+
+/** ACTIVE and (no end date, or end date still today inclusive). */
+export function isRoleOpenForApplications(
+  status: string | null | undefined,
+  endDate: string | null | undefined,
+): boolean {
+  if (status !== "ACTIVE") return false;
+  if (!endDate) return true;
+  const end = new Date(endDate);
+  if (Number.isNaN(end.getTime())) return true;
+  const endOfDay = new Date(end);
+  endOfDay.setHours(23, 59, 59, 999);
+  return Date.now() <= endOfDay.getTime();
+}
