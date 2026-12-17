@@ -9,7 +9,7 @@ import {
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { useWorkspace } from "@/lib/workspace";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { getClientLocale, t, type Locale } from "@/lib/i18n";
 import { ROUTES, createAuthRedirect, candidateReflectionPath, individualsMyApplicationsApi, vaultMyScoreApi } from "@/lib/routes";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -84,11 +84,13 @@ export default function IndividualDashboardPage() {
         apiFetch(individualsMyApplicationsApi, "HR", { method: "GET", cache: "no-store" }),
         apiFetch(vaultMyScoreApi, "HR", { method: "GET", cache: "no-store" }),
       ]);
-      const rows: ApplicationItem[] = Array.isArray(appRes?.data) ? appRes.data : Array.isArray(appRes) ? appRes : [];
+      const rows: ApplicationItem[] = isApiSuccess(appRes)
+        ? (Array.isArray(appRes?.data) ? appRes.data : Array.isArray(appRes) ? appRes : [])
+        : [];
       // Sort: newest updated_at first
       rows.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
       setApplications(rows);
-      if (scoreRes?.score !== undefined) setVaultScore(scoreRes as VaultScore);
+      if (isApiSuccess(scoreRes) && scoreRes?.score !== undefined) setVaultScore(scoreRes as VaultScore);
       setFetching(false);
     };
     void load();

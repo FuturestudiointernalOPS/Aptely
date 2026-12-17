@@ -162,6 +162,7 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
         salaryCurrency: "EUR",
         salaryMin: "",
         salaryMax: "",
+        showSalaryOnPublicOffer: false,
         availability: "",
         teamSize: "",
         reportingTo: "",
@@ -210,6 +211,7 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                 ...skill,
             }))
             : defaultFormData.skills,
+        showSalaryOnPublicOffer: Boolean(rawData?.showSalaryOnPublicOffer),
     });
 
     const ownershipRatingLabels = [
@@ -1168,6 +1170,22 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                                 />
                             </div>
                             <p className="text-[10px] text-[var(--text-muted)] mt-1">{t(locale, 'roles.salaryHint', 'Gross annual')}</p>
+                            <label className="mt-3 flex items-start gap-2.5 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--accent)]/30"
+                                    checked={Boolean(formData.showSalaryOnPublicOffer)}
+                                    onChange={(e) => setFormData({ ...formData, showSalaryOnPublicOffer: e.target.checked })}
+                                />
+                                <span className="text-xs text-[var(--text-secondary)] leading-snug">
+                                    <span className="font-semibold text-[var(--text-primary)]">
+                                        {t(locale, 'roles.showSalaryOnPublicOffer', 'Afficher la fourchette sur l\'offre publique')}
+                                    </span>
+                                    <span className="block text-[10px] text-[var(--text-muted)] mt-0.5">
+                                        {t(locale, 'roles.showSalaryOnPublicOfferHint', 'Si coché, les candidats voient min–max sur le lien de candidature. Sinon, la fourchette reste interne au matching.')}
+                                    </span>
+                                </span>
+                            </label>
                         </div>
                         <div className="space-y-1">
                             <label className="text-xs font-bold text-[var(--text-muted)] uppercase">{t(locale, 'roles.availability', 'Availability')}</label>

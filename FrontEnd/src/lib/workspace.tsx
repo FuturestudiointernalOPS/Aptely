@@ -151,16 +151,16 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     }
 
     setLoading(true);
-    const { apiFetch } = await import("@/lib/apiHelper");
+    const { apiFetch, isApiSuccess } = await import("@/lib/apiHelper");
 
     // Memberships first (which workspaces I belong to). Retry once — a transient
     // blip during token refresh must not flip the UI to personal/candidate.
     let res = await apiFetch(institutionMembershipsApi, "HR", { method: "GET" });
-    if (!(res && typeof res === "object" && Array.isArray(res.memberships))) {
+    if (!(isApiSuccess(res) && typeof res === "object" && Array.isArray(res.memberships))) {
       await new Promise((r) => setTimeout(r, 400));
       res = await apiFetch(institutionMembershipsApi, "HR", { method: "GET" });
     }
-    if (res && typeof res === "object" && Array.isArray(res.memberships)) {
+    if (isApiSuccess(res) && typeof res === "object" && Array.isArray(res.memberships)) {
       setMemberships(res.memberships);
       if (res.personal_workspace?.name) setPersonalLabel(res.personal_workspace.name);
 
@@ -198,13 +198,13 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       apiFetch(institutionMeModulesApi, "HR", { method: "GET" }),
     ]);
 
-    if (permRes && Array.isArray(permRes.permissions)) {
+    if (isApiSuccess(permRes) && Array.isArray(permRes.permissions)) {
       setPermissions(new Set(permRes.permissions as Permission[]));
     } else {
       setPermissions(new Set());
     }
 
-    if (modulesRes && Array.isArray(modulesRes)) {
+    if (isApiSuccess(modulesRes) && Array.isArray(modulesRes)) {
       setActiveModules(modulesRes as AppModule[]);
     } else {
       // fallback: recruitment always active
@@ -225,7 +225,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
 
     // Persist server-side + refresh permissions for the new workspace.
     if (user) {
-      const { apiFetch } = await import("@/lib/apiHelper");
+      const { apiFetch, isApiSuccess } = await import("@/lib/apiHelper");
       await apiFetch(institutionMeActiveApi, "HR", {
         method: "PATCH",
         body: JSON.stringify({ institution_id: institutionId }),
@@ -235,12 +235,12 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
         apiFetch(institutionMePermissionsApi, "HR", { method: "GET" }),
         apiFetch(institutionMeModulesApi, "HR", { method: "GET" }),
       ]);
-      if (permRes && Array.isArray(permRes.permissions)) {
+      if (isApiSuccess(permRes) && Array.isArray(permRes.permissions)) {
         setPermissions(new Set(permRes.permissions as Permission[]));
       } else {
         setPermissions(new Set());
       }
-      if (modulesRes && Array.isArray(modulesRes)) {
+      if (isApiSuccess(modulesRes) && Array.isArray(modulesRes)) {
         setActiveModules(modulesRes as AppModule[]);
       } else {
         setActiveModules([{ key: "recruitment", label: "Recruitment", is_active: true }]);

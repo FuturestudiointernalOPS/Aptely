@@ -737,7 +737,10 @@ export default function RoleApplicationsPage() {
                 {sheetOpen && (
                     <div className="border-t border-[var(--border)] p-6 bg-[var(--bg-surface)]">
                         <RoleDnaForm 
-                            initialData={role.roleDna?.fullFormSnapshot || {}}
+                            initialData={{
+                              ...(role.roleDna?.fullFormSnapshot || {}),
+                              showSalaryOnPublicOffer: role.showSalaryOnPublicOffer ?? false,
+                            }}
                             isUpdate={true}
                             submitLabel={t(locale, "roles.dashboard.postSheet.save", "Save Role Description")}
                             onSubmit={async (formData) => {

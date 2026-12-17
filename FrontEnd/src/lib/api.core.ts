@@ -85,11 +85,20 @@ export type {
 
 export { extractMatchScore } from "./api.utils";
 
+function splitRoleFormForSave(formData: Record<string, unknown>): {
+  fullForm: Record<string, unknown>;
+  show_salary_on_public_offer: boolean;
+} {
+  const show_salary_on_public_offer = Boolean(formData.showSalaryOnPublicOffer);
+  const { showSalaryOnPublicOffer: _ignored, ...fullForm } = formData;
+  return { fullForm, show_salary_on_public_offer };
+}
+
 // ────────── Roles ──────────
 
 export async function getRoleById(id: string): Promise<Role | null> {
   const r = await apiFetch(mkApiPath(`/roles/${id}`), "HR");
-  if (!r) return null;
+  if (!isApiSuccess(r)) return null;
   const roleDna = Array.isArray(r.role_dna) ? r.role_dna[0] : r.role_dna;
   const fullForm = roleDna?.full_form_json || {};
   const cleanCountry = isLocationPlaceholder(fullForm.country) ? "" : (fullForm.country || "");
@@ -119,6 +128,7 @@ export async function getRoleById(id: string): Promise<Role | null> {
     applicationsCount: 0,
     metadataMissing: Boolean(r.metadata_missing),
     shareLink: r.share_link ? absoluteUrl(applyPath(r.share_link)) : "",
+    showSalaryOnPublicOffer: Boolean(r.show_salary_on_public_offer),
     applicationForm: Array.isArray(r.application_form) && r.application_form.length ? r.application_form : derivedQuestions,
     roleDna: roleDna
       ? {
@@ -140,13 +150,13 @@ export async function saveRolePostSheet(
   roleId: string,
   payload: { fullForm: Record<string, any> }
 ): Promise<boolean> {
+  const { fullForm, show_salary_on_public_offer } = splitRoleFormForSave(payload.fullForm);
   const dnaRes = await apiFetch(mkApiPath(`/roles/${roleId}/dna`), "HR", {
     method: "PATCH",
-    body: JSON.stringify({ fullForm: payload.fullForm }),
+    body: JSON.stringify({ fullForm, show_salary_on_public_offer }),
   });
 
-  if (dnaRes && typeof dnaRes === "object" && "error" in dnaRes) return false;
-  return !!dnaRes;
+  return isApiSuccess(dnaRes);
 }
 
 export async function createRoleWithDna(payload: {
@@ -199,10 +209,15 @@ export async function createRoleWithDna(payload: {
       method: "POST",
       headers,
       body: JSON.stringify({
-        fullForm: payload.fullForm,
+        fullForm: payload.fullForm
+          ? splitRoleFormForSave(payload.fullForm as Record<string, unknown>).fullForm
+          : undefined,
         title: payload.title,
         department_id: (payload.fullForm as any)?.department_id || undefined,
         hiring_manager_user_id: (payload.fullForm as any)?.hiring_manager_user_id || undefined,
+        show_salary_on_public_offer: payload.fullForm
+          ? splitRoleFormForSave(payload.fullForm as Record<string, unknown>).show_salary_on_public_offer
+          : undefined,
       }),
     });
 
@@ -267,6 +282,7 @@ export async function getAllApplications(): Promise<Application[]> {
       "HR",
       { cache: "no-store" },
     );
+    if (!isApiSuccess(res)) break;
     const batch: any[] = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
     apps.push(...batch);
     const total = Number(res?.meta?.total ?? batch.length);
@@ -293,6 +309,9 @@ export async function getApplicationsByRole(roleId: string, page?: number, limit
   if (limit) params.push(`limit=${limit}`);
   else params.push(`limit=20`);
   const res = await apiFetch(withParams(mkApiPath(`/roles/${roleId}/applications`), params.join('&')), "HR", { cache: "no-store" });
+  if (!isApiSuccess(res)) {
+    return { data: [], meta: { total: 0, page: page || 1, limit: limit || 20 } };
+  }
   const apps = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
   const meta = res?.meta || { total: apps.length, page: page || 1, limit: limit || 20 };
   return {
@@ -338,16 +357,17 @@ export async function sendSelectionEmails(applicationId: string): Promise<boolea
 
 export async function getApplicationById(applicationId: string): Promise<any> {
   const timestamp = Date.now();
-  return await apiFetch(withParams(mkApiPath(`/applications/${applicationId}`), `t=${timestamp}`), "HR", {
+  const res = await apiFetch(withParams(mkApiPath(`/applications/${applicationId}`), `t=${timestamp}`), "HR", {
     cache: "no-store"
   });
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function getApplicationDocuments(applicationId: string): Promise<ApplicationDocument[]> {
   const docs = await apiFetch(mkApiPath(`/applications/${applicationId}/documents`), "HR", {
     cache: "no-store",
   });
-  if (!Array.isArray(docs)) return [];
+  if (!isApiSuccess(docs) || !Array.isArray(docs)) return [];
   return docs.map((doc: any) => ({
     id: doc.id,
     type: doc.file_type ?? doc.type,
@@ -402,6 +422,9 @@ export async function getHRMembersPaginated(params?: { search?: string; page?: n
   const qsStr2 = qs.toString();
   const paginatedUrl = qsStr2 ? withParams(institutionMembersApi, qsStr2) : institutionMembersApi;
   const res = await apiFetch(paginatedUrl, "HR");
+  if (!isApiSuccess(res)) {
+    return { members: [], meta: { total: 0, page: 1, limit: 20, hasMore: false } };
+  }
   const raw = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
   const meta = res?.meta ?? { total: raw.length, page: 1, limit: 20, hasMore: false };
   return {
@@ -440,7 +463,7 @@ export async function transferOwnership(newOwnerUserId: string): Promise<boolean
 
 export async function getRolePermissions(): Promise<RolePermissionsMap> {
   const res = await apiFetch(mkApiPath(`/institution/permissions`), "HR");
-  return (res && typeof res === "object" ? res : {}) as RolePermissionsMap;
+  return (isApiSuccess(res) && typeof res === "object" ? res : {}) as RolePermissionsMap;
 }
 
 export async function updateRolePermissions(
@@ -458,7 +481,7 @@ export async function updateRolePermissions(
 
 export async function getCustomRoles(): Promise<CustomRole[]> {
   const res = await apiFetch(mkApiPath(`/institution/custom-roles`), "HR");
-  return Array.isArray(res) ? (res as CustomRole[]) : [];
+  return isApiSuccess(res) && Array.isArray(res) ? (res as CustomRole[]) : [];
 }
 
 export async function createCustomRole(
@@ -506,7 +529,7 @@ export async function updateMemberRoleSpecialization(
 // ────────── Join Requests ──────────
 export async function getJoinRequests(): Promise<JoinRequest[]> {
   const reqs = await apiFetch(institutionJoinRequestsApi, "HR");
-  if (!Array.isArray(reqs)) return [];
+  if (!isApiSuccess(reqs) || !Array.isArray(reqs)) return [];
   return reqs.map((r: any) => ({
     requestId: r.id,
     userId: r.user_id || "unknown",
@@ -535,7 +558,7 @@ export async function refuseJoinRequest(userId: string): Promise<boolean> {
 // ────────── Institution Settings ──────────
 export async function getInstitutionSettings(): Promise<InstitutionSettings> {
   const inst = await apiFetch(API.institution, "HR");
-  if (!inst) return { institutionId: "", name: "Unknown" };
+  if (!isApiSuccess(inst)) return { institutionId: "", name: "Unknown" };
   return {
     institutionId: inst.id,
     name: inst.name,
@@ -554,7 +577,7 @@ export async function getPersonalSettings(): Promise<PersonalSettings | null> {
     method: "GET",
   });
 
-  if (!prefs || typeof prefs !== "object") return null;
+  if (!isApiSuccess(prefs) || typeof prefs !== "object") return null;
 
   return {
     timezone: String((prefs as any).timezone ?? "UTC"),
@@ -576,7 +599,7 @@ export async function updatePersonalSettings(payload: PersonalSettings): Promise
     body: JSON.stringify(payload),
   });
 
-  if (!prefs || typeof prefs !== "object") return null;
+  if (!isApiSuccess(prefs) || typeof prefs !== "object") return null;
 
   return {
     timezone: String((prefs as any).timezone ?? "UTC"),
@@ -595,7 +618,7 @@ export async function updatePersonalSettings(payload: PersonalSettings): Promise
 // ────────── Sorted Talents ──────────
 export async function getSortedTalents(applicationId: string): Promise<SortedTalent[]> {
   const talents = await apiFetch(mkApiPath(`/applications/${applicationId}/sorted-talents`), "HR");
-  if (!Array.isArray(talents)) return [];
+  if (!isApiSuccess(talents) || !Array.isArray(talents)) return [];
   return talents.map((t: any) => ({
     rank: t.rank || 0,
     talentId: t.candidate_id || t.talentId || "unknown",
@@ -611,7 +634,7 @@ export async function getSortedTalents(applicationId: string): Promise<SortedTal
 // ────────── Aptely Report (New Schema) ──────────
 export async function getAptelyReport(applicationId: string, locale: Locale = "fr"): Promise<AptelyReport | null> {
   const envelope = await apiFetch(mkApiPath(`/applications/${applicationId}`), "HR");
-  if (!envelope) return null;
+  if (!isApiSuccess(envelope)) return null;
 
   const report = envelope.data ?? envelope;
   const rawMatchResults = report.match_results;
@@ -712,6 +735,6 @@ export async function requestToJoinTeam(teamId: string): Promise<boolean> {
 // ────────── Candidate Profile (7 Sections) ──────────
 export async function getCandidateProfile(candidateId: string): Promise<CandidateProfile | null> {
   const profile = await apiFetch(individualProfileApi(candidateId), "HR");
-  if (!profile) return null;
-  return profile;
+  if (!isApiSuccess(profile)) return null;
+  return profile as CandidateProfile;
 }

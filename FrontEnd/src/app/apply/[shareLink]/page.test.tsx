@@ -35,6 +35,8 @@ const PUBLIC_ROLE = {
   type: "FULL_TIME",
   application_form: null,
   institution: { name: "Acme", logo_url: null },
+  skills: [{ name: "TypeScript", importance: "Core" }],
+  work_mode: "Remote",
 };
 
 describe("public apply page", () => {
@@ -54,6 +56,9 @@ describe("public apply page", () => {
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("Rejoignez notre équipe plateforme.")).toBeInTheDocument();
     expect(screen.getByText("France - Paris")).toBeInTheDocument();
+    expect(screen.getByText(/TypeScript/)).toBeInTheDocument();
+    expect(screen.getAllByText(/télétravail|remote/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/50.?000|65.?000/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/vous devez avoir un compte|need an account/i)).not.toBeInTheDocument();
     expect(String(apiFetchMock.mock.calls[0][0])).toMatch(/abc123/);
   });
@@ -75,6 +80,18 @@ describe("public apply page", () => {
       "href",
       `/fr/login?redirect=${redirect}`,
     );
+  });
+
+  it("shows salary range when the public API includes it", async () => {
+    apiFetchMock.mockResolvedValueOnce({
+      ...PUBLIC_ROLE,
+      salary_range: { min: "50000", max: "65000", currency: "EUR" },
+    });
+
+    render(<PublicApplyPage />);
+
+    expect(await screen.findByText(/50.?000/)).toBeInTheDocument();
+    expect(screen.getByText(/65.?000/)).toBeInTheDocument();
   });
 
   it("opens the application form directly for a signed-in user", async () => {

@@ -4152,6 +4152,8 @@
   "roles.option.country.au": "Australie",
   "roles.option.country.ae": "Émirats arabes unis",
   "roles.salaryHint": "Brut annuel",
+  "roles.showSalaryOnPublicOffer": "Afficher la fourchette sur l'offre publique",
+  "roles.showSalaryOnPublicOfferHint": "Si coché, les candidats voient min–max sur le lien de candidature. Sinon, la fourchette reste interne au matching.",
   "roles.tip.title": "Soyez précis : incluez le rôle, la spécialité et le niveau. Ex : 'Lead Backend Engineer — Payments'. Notre IA utilise ce titre pour le matching.",
   "roles.tip.mission90": "Décrivez ce que cette personne doit livrer dans ses 90 premiers jours. Soyez concret : livrables, métriques, résultats attendus.",
   "roles.tip.success6m": "Comment saurez-vous que ce recrutement est un succès après 6 mois ? KPIs, objectifs atteints, impact sur l'équipe.",

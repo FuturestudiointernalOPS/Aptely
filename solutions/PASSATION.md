@@ -85,13 +85,13 @@ Le mot de passe est connu de l'équipe ; il n'est écrit nulle part dans le dép
 
 | Prio | Sujet | IDs | Fiche |
 |---|---|---|---|
-| 🟠 | Confirmation de candidature : écran affiché 3 s seulement, pas d'email | P12 | [`50`](../erreurs/50-candidature-aucune-confirmation-ni-email-au-candidat.md) |
-| 🟠 | Offre expirée toujours active et ouverte | A1-16 | [`51`](../erreurs/51-offre-expiree-toujours-ouverte-aux-candidatures.md) |
-| 🟠 | Offre publique sans compétences, télétravail ni salaire (salaire en opt-in) | A1-10 (contenu) | [`52`](../erreurs/52-page-offre-publique-sans-competences-teletravail-salaire.md) |
-| 🟠 | Messages d'erreur d'inscription / connexion en anglais | A1-02 (message) | [`53`](../erreurs/53-inscription-connexion-messages-erreur-en-anglais.md) |
-| 🟠 | `compensation.manage` encore accordé au RH par défaut (décision n°5 non appliquée) | S13 | [`41`](../erreurs/41-isolation-multi-entreprises-idor-et-fuites.md) |
-| 🟠 | ~40 usages d'`apiFetch` sans `isApiSuccess` | S7 (suite) | [`57`](../erreurs/57-apifetch-sans-isapisuccess-faux-etats-vides.md) |
-| 🟠 | Bucket `vault-proofs` public | Vague 3 | [`58`](../erreurs/58-vague-3-ux-entreprise-candidat-i18n-rh-tarifs-vault.md) |
+| ✅ | Confirmation de candidature + email réception | P12 | [`50`](../erreurs/50-candidature-aucune-confirmation-ni-email-au-candidat.md) — commit `13492c4` |
+| ✅ | Offre expirée refusée + job `CLOSED` | A1-16 | [`51`](../erreurs/51-offre-expiree-toujours-ouverte-aux-candidatures.md) — commit `13492c4` |
+| ✅ | `compensation.manage` retiré du RH par défaut | S13 | décision n°5 — commit `13492c4` |
+| ✅ | Messages OTP inscription en français | A1-02 (partiel) | [`53`](../erreurs/53-inscription-connexion-messages-erreur-en-anglais.md) — commit `1568a4f` |
+| ✅ | Vault : URL signées + migration **146** (à appliquer) | Vague 3 | [`58`](../erreurs/58-vague-3-ux-entreprise-candidat-i18n-rh-tarifs-vault.md) — commit `1568a4f` |
+| ✅ | Offre publique : compétences, mode de travail, salaire opt-in | A1-10 | [`52`](../erreurs/52-page-offre-publique-sans-competences-teletravail-salaire.md) — code OK ; appliquer migration **147** |
+| 🟠 | ~40 usages d'`apiFetch` sans `isApiSuccess` | S7 (suite) | [`57`](../erreurs/57-apifetch-sans-isapisuccess-faux-etats-vides.md) — wrappers OK ; 2ᵉ passe pages en cours |
 | ⚪ | Validation des emails (référent, invitation) côté formulaire | P17, A1-15 | [`54`](../erreurs/54-validation-email-referent-et-invitation-cote-formulaire.md) |
 | ⚪ | Libellé « IA en attente », rapport IA contradictoire, pas de statut `FAILED` | A1-07 (libellé), A1-06 | [`55`](../erreurs/55-libelle-ia-en-attente-et-rapport-ia-contradictoire.md) |
 | ⚪ | Score visible par le candidat (décision produit) et compteurs du dashboard | P13 | [`56`](../erreurs/56-score-visible-par-le-candidat-et-compteurs-dashboard.md) |

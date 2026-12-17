@@ -145,6 +145,9 @@ export async function getInterviewAvailability(
   });
 
   const res = await apiFetch(mkApiPath(`/interviews/${interviewId}/availability?${params.toString()}`), "HR");
+  if (!isApiSuccess(res)) {
+    return { slots: [], connectedParticipants: 0, totalParticipants: 0 };
+  }
   const slots = Array.isArray(res?.slots)
     ? res.slots.map((s: any) => ({
         start: s.start,
@@ -209,6 +212,7 @@ export async function generateDuringInterviewQuestions(
     headers: payload?.locale ? { "x-locale": payload.locale } : undefined,
   } as any);
 
+  if (!isApiSuccess(res)) return [];
   const rows = Array.isArray(res?.generated) ? res.generated : [];
   return rows.map((q: any) => ({
     id: q.id,
@@ -228,7 +232,7 @@ export async function getInterviewerQuestionPack(
   const res = await apiFetch(mkApiPath(`/interviews/${interviewId}/questions/by-interviewer/${interviewerId}`), "HR", {
     method: "GET",
   });
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
 
   const mapQuestion = (q: any): GeneratedQuestion => ({
     id: q.id,
@@ -280,7 +284,7 @@ export async function getDefaultInterviewQuestionTemplate(): Promise<InterviewQu
   const res = await apiFetch(interviewQuestionTemplatesDefaultApi, "HR", {
     method: "GET",
   });
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
 
   return {
     id: res.id,
@@ -346,7 +350,7 @@ export async function getInterviewScoresSummary(
     method: "GET",
   });
 
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
 
   const contributions = Array.isArray(res.contributions)
     ? res.contributions
@@ -382,7 +386,7 @@ export async function getBookingByToken(token: string): Promise<{
   slots: InterviewSlot[];
 } | null> {
   const res = await apiFetch(mkApiPath(`/interviews/booking/${token}`), "none");
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
   return {
     interviewId: res.interviewId ?? res.id,
     roleTitle: res.roleTitle,
@@ -465,7 +469,7 @@ export async function getCandidateInterviewHistory(candidateId: string): Promise
   const res = await apiFetch(mkApiPath(`/candidates/${safeCandidateId}/interviews/history`), "HR", {
     cache: "no-store",
   });
-  if (!res || !Array.isArray(res.history)) return [];
+  if (!isApiSuccess(res) || !Array.isArray(res.history)) return [];
 
   return res.history.map((item: any) => ({
     id: item.id,
@@ -500,7 +504,7 @@ export async function getCandidateInterviewHistoryEnriched(
     cache: "no-store",
   });
 
-  if (!res || !Array.isArray(res.history)) return [];
+  if (!isApiSuccess(res) || !Array.isArray(res.history)) return [];
 
   return res.history.map((item: any) => ({
     interview: {
@@ -556,7 +560,7 @@ export async function getApplicationInterviewHistoryEnriched(
     cache: "no-store",
   });
 
-  if (!res || !Array.isArray(res.history)) return [];
+  if (!isApiSuccess(res) || !Array.isArray(res.history)) return [];
 
   return res.history.map((item: any) => ({
     interview: {
@@ -607,7 +611,7 @@ export async function getApplicationInterviewHistoryEnriched(
 
 export async function getInterviewScorecards(interviewId: string): Promise<InterviewScorecardsList | null> {
   const res = await apiFetch(mkApiPath(`/interviews/${interviewId}/scorecards`), "HR", { method: "GET" });
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
 
   const scorecards: InterviewScorecard[] = Array.isArray(res.scorecards)
     ? res.scorecards.map((card: any) => ({
@@ -670,7 +674,7 @@ export async function createInterviewScorecard(interviewId: string): Promise<Int
   // A refused call (403) comes back as a truthy object: do not hand back the existing card as if created.
   if (res && !isApiSuccess(res)) return null;
   const list = await getInterviewScorecards(interviewId);
-  if (!res) {
+  if (res === null) {
     // 409 already exists — return the existing scorecard for this reviewer
     return list?.scorecards.find((card) => card.reviewerId === list.visibility.myReviewerId) ?? null;
   }
@@ -721,7 +725,7 @@ export async function updateInterviewScorecardTemplate(
     method: "PATCH",
     body: JSON.stringify(payload),
   });
-  if (!res || !res.templateName) return null;
+  if (!isApiSuccess(res) || !res.templateName) return null;
   return {
     templateName: res.templateName as string,
     criteria: Array.isArray(res.criteria) ? res.criteria.map((c: any) => ({
@@ -737,7 +741,7 @@ export async function getInterviewScorecardTemplate(
   interviewId: string
 ): Promise<{ templateName: string; criteria: Array<{ criterionKey: string; label: string; weight: number | null; position: number }> } | null> {
   const res = await apiFetch(mkApiPath(`/interviews/${interviewId}/scorecard-template`), "HR", { method: "GET" });
-  if (!res || !res.templateName) return null;
+  if (!isApiSuccess(res) || !res.templateName) return null;
   return {
     templateName: res.templateName as string,
     criteria: Array.isArray(res.criteria) ? res.criteria.map((c: any) => ({
@@ -766,7 +770,7 @@ export async function getInterviewActivityFeed(
 
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const res = await apiFetch(mkApiPath(`/interviews/${interviewId}/activity${suffix}`), "HR", { method: "GET" });
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
 
   const events = Array.isArray(res.events)
     ? res.events.map((event: any) => ({
@@ -883,7 +887,7 @@ export async function getLatestInterviewSummary(interviewId: string): Promise<In
     method: "GET",
     cache: "no-store",
   });
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
   const data = res.data ?? res;
   if (!data || !data.id) return null;
   return {
@@ -921,7 +925,7 @@ export async function getAssignedToMeInterviews(): Promise<AssignedInterview[]> 
     method: "GET",
     cache: "no-store",
   });
-  if (!res) return [];
+  if (!isApiSuccess(res)) return [];
   const rows = Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
   return rows.map((row: any) => ({
     id: String(row.id ?? ""),
@@ -946,6 +950,7 @@ export async function getInstitutionInterviews(): Promise<InstitutionInterviewLi
     cache: "no-store",
   });
 
+  if (!isApiSuccess(res)) return [];
   const rows = Array.isArray(res?.interviews) ? res.interviews : [];
 
   return rows.map((row: any) => ({

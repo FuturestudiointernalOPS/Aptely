@@ -65,7 +65,7 @@ export async function listOffers(params?: {
 
   const qs = query.toString();
   const res = await apiFetch(qs ? withParams(API.offers, qs) : API.offers, "HR");
-  if (!res) return { data: [], meta: { total: 0, page: 1, limit: 20 } };
+  if (!isApiSuccess(res)) return { data: [], meta: { total: 0, page: 1, limit: 20 } };
 
   if (Array.isArray(res)) {
     return { data: res, meta: { total: res.length, page: params?.page || 1, limit: params?.limit || 20 } };
@@ -81,12 +81,12 @@ export async function createOffer(
     method: "POST",
     body: JSON.stringify({ applicationId, payload }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function getOfferById(offerId: string): Promise<OfferDetail | null> {
   const res = await apiFetch(mkApiPath(`/offers/${offerId}`), "HR");
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function updateOffer(
@@ -98,7 +98,7 @@ export async function updateOffer(
     method: "PATCH",
     body: JSON.stringify({ payload, changeReason }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function updateOfferStatus(offerId: string, status: OfferStatus): Promise<boolean> {
@@ -111,7 +111,7 @@ export async function updateOfferStatus(offerId: string, status: OfferStatus): P
 
 export async function getOfferVersions(offerId: string): Promise<OfferVersion[]> {
   const res = await apiFetch(mkApiPath(`/offers/${offerId}/versions`), "HR");
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 type OnboardingStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "BLOCKED";
@@ -172,7 +172,7 @@ export async function listOnboardingTemplates(params?: {
 
   const qs = query.toString();
   const res = await apiFetch(qs ? withParams(onboardingTemplatesApi, qs) : onboardingTemplatesApi, "HR");
-  if (!res) return { data: [], meta: { total: 0, page: 1, limit: 20 } };
+  if (!isApiSuccess(res)) return { data: [], meta: { total: 0, page: 1, limit: 20 } };
 
   if (Array.isArray(res)) {
     return { data: res, meta: { total: res.length, page: params?.page || 1, limit: params?.limit || 20 } };
@@ -189,7 +189,7 @@ export async function createOnboardingTemplate(
     method: "POST",
     body: JSON.stringify({ name, description, tasks }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function updateOnboardingTemplate(
@@ -200,7 +200,7 @@ export async function updateOnboardingTemplate(
     method: "PATCH",
     body: JSON.stringify(data),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function deleteOnboardingTemplate(templateId: string): Promise<boolean> {
@@ -218,12 +218,12 @@ export async function instantiateOnboardingChecklist(
     method: "POST",
     body: JSON.stringify({ applicationId, templateId }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function getOnboardingChecklist(applicationId: string): Promise<OnboardingChecklist | null> {
   const res = await apiFetch(mkApiPath(`/onboarding/checklists/${applicationId}`), "HR");
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function updateOnboardingTaskStatus(
@@ -234,7 +234,7 @@ export async function updateOnboardingTaskStatus(
     method: "PATCH",
     body: JSON.stringify({ status }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function generateOfferPdf(offerId: string, expiresInHours = 168): Promise<{
@@ -248,14 +248,14 @@ export async function generateOfferPdf(offerId: string, expiresInHours = 168): P
     method: "POST",
     body: JSON.stringify({ expiresInHours }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function getPublicOfferByToken(token: string): Promise<any | null> {
   const res = await apiFetch(mkApiPath(`/offers/public/${token}`), "none", {
     method: "GET",
   });
-  if (!res) return null;
+  if (!isApiSuccess(res)) return null;
 
   return {
     id: res.offerId,
@@ -321,7 +321,7 @@ export interface OnboardingSigningStep {
 
 export async function getOnboardingDocumentSigningChain(docId: string): Promise<OnboardingSigningStep[]> {
   const res = await apiFetch(mkApiPath(`/onboarding/documents/${docId}/signing-chain`), "HR");
-  if (!res) return [];
+  if (!isApiSuccess(res)) return [];
   const data = res.data ?? res;
   return Array.isArray(data) ? data : [];
 }
@@ -334,7 +334,7 @@ export async function initOnboardingDocumentSigningChain(
     method: "POST",
     body: JSON.stringify({ signers }),
   });
-  if (!res) return [];
+  if (!isApiSuccess(res)) return [];
   const data = res.data ?? res;
   return Array.isArray(data) ? data : [];
 }
@@ -367,7 +367,7 @@ export async function getPhase2Overview(): Promise<{
   onboardingChecklists: number;
 } | null> {
   const res = await apiFetch(analyticsPhase2OverviewApi, "HR");
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function getPhase2Funnel(): Promise<{
@@ -378,7 +378,7 @@ export async function getPhase2Funnel(): Promise<{
   onboardingStarted: number;
 } | null> {
   const res = await apiFetch(analyticsPhase2FunnelApi, "HR");
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function getPhase2TimeToHire(): Promise<{
@@ -387,7 +387,7 @@ export async function getPhase2TimeToHire(): Promise<{
   medianDays: number;
 } | null> {
   const res = await apiFetch(analyticsPhase2TimeToHireApi, "HR");
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 // ─── Offer Approval Chain ─────────────────────────────────────────────────────
@@ -406,7 +406,7 @@ export interface OfferApprovalStep {
 
 export async function getOfferApprovalChain(offerId: string): Promise<OfferApprovalStep[]> {
   const res = await apiFetch(mkApiPath(`/offers/${offerId}/approvals`), "HR");
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 export async function createOfferApprovalChain(
@@ -417,7 +417,7 @@ export async function createOfferApprovalChain(
     method: "POST",
     body: JSON.stringify({ steps }),
   });
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 export async function approveOfferStep(
@@ -429,7 +429,7 @@ export async function approveOfferStep(
     method: "POST",
     body: JSON.stringify({ comment }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export async function rejectOfferStep(
@@ -441,7 +441,7 @@ export async function rejectOfferStep(
     method: "POST",
     body: JSON.stringify({ comment }),
   });
-  return res || null;
+  return isApiSuccess(res) ? res : null;
 }
 
 export interface OfferCounterHistoryEntry {
@@ -458,7 +458,7 @@ export interface OfferCounterHistoryEntry {
 
 export async function getOfferCounterHistory(offerId: string): Promise<OfferCounterHistoryEntry[]> {
   const res = await apiFetch(mkApiPath(`/offers/${offerId}/counter-history`), "HR");
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 export interface PendingApprovalOffer {
@@ -474,7 +474,7 @@ export interface PendingApprovalOffer {
 
 export async function getPendingApprovalOffers(): Promise<PendingApprovalOffer[]> {
   const res = await apiFetch(offersPendingApprovalsApi, "HR");
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 export interface ActionQueueItem {
@@ -495,7 +495,7 @@ export interface ActionQueue {
 
 export async function getActionQueue(): Promise<ActionQueue> {
   const res = await apiFetch(decisionsActionQueueApi, "HR");
-  if (!res || typeof res !== "object") {
+  if (!isApiSuccess(res) || typeof res !== "object") {
     return { pendingRecommendation: [], pendingDecision: [], pendingRatification: [] };
   }
   const normalizeScore = (item: any): ActionQueueItem => ({

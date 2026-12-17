@@ -1,4 +1,8 @@
-import { deriveRoleFieldsFromFullForm, isRoleOpenForApplications } from "@/modules/roles/role-form.mapper";
+import {
+  derivePublicOfferFieldsFromFullForm,
+  deriveRoleFieldsFromFullForm,
+  isRoleOpenForApplications,
+} from "@/modules/roles/role-form.mapper";
 
 describe("isRoleOpenForApplications", () => {
   it("is open for ACTIVE roles with no end date", () => {
@@ -49,5 +53,38 @@ describe("deriveRoleFieldsFromFullForm — description", () => {
 
   it("returns null when nothing describes the role", () => {
     expect(deriveRoleFieldsFromFullForm({ title: "X" }).description).toBeNull();
+  });
+});
+
+describe("derivePublicOfferFieldsFromFullForm", () => {
+  it("exposes skills, work mode and salary range without internal JSON", () => {
+    const fields = derivePublicOfferFieldsFromFullForm({
+      skills: [
+        { name: "TypeScript", importance: "Core" },
+        { name: "  ", importance: "Nice" },
+      ],
+      remoteRule: "Hybrid (1-2 days/wk)",
+      salaryMin: "50000",
+      salaryMax: "65000",
+      salaryCurrency: "EUR",
+      success6Month: "Ship billing API",
+      teamSize: "8",
+      reportingTo: "CTO",
+    });
+
+    expect(fields.skills).toEqual([{ name: "TypeScript", importance: "Core" }]);
+    expect(fields.work_mode).toBe("Hybrid (1-2 days/wk)");
+    expect(fields.salary_range).toEqual({ min: "50000", max: "65000", currency: "EUR" });
+    expect(fields.success_6_months).toBe("Ship billing API");
+    expect(fields.team_size).toBe("8");
+    expect(fields.reporting_to).toBe("CTO");
+  });
+
+  it("resolves custom remote rules", () => {
+    const fields = derivePublicOfferFieldsFromFullForm({
+      remoteRule: "other",
+      remoteRuleOther: "3 days remote in France only",
+    });
+    expect(fields.work_mode).toBe("3 days remote in France only");
   });
 });

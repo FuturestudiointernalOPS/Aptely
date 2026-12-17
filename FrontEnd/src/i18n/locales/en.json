@@ -4152,6 +4152,8 @@
   "roles.option.country.au": "Australia",
   "roles.option.country.ae": "UAE",
   "roles.salaryHint": "Gross annual",
+  "roles.showSalaryOnPublicOffer": "Show salary range on the public offer",
+  "roles.showSalaryOnPublicOfferHint": "When checked, candidates see min–max on the application link. Otherwise the range stays internal for matching only.",
   "roles.tip.title": "Be specific: include the role, specialty and level. E.g. 'Lead Backend Engineer — Payments'. Our AI uses this title for matching.",
   "roles.tip.mission90": "Describe what this person must deliver in their first 90 days. Be concrete: deliverables, metrics, expected outcomes.",
   "roles.tip.success6m": "How will you know this hire is a success after 6 months? KPIs, goals achieved, team impact.",

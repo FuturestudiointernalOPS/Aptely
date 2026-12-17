@@ -430,20 +430,18 @@ export default function PublicApplyPage() {
     const institution = role?.institution as { name?: string; logo_url?: string } | undefined;
     const roleLocation = (role?.location as string) || "";
     const roleType = (role?.type as string) || "";
-    const roleDescription = (role?.description as string) || (role?.full_form_json as any)?.mission90Day || "";
+    const roleDescription = (role?.description as string) || "";
     const roleDepartment = (role?.department as string) || "";
-    const roleSuccess6 = (role?.full_form_json as any)?.success6Month || "";
-    // The role form saves its empty default rows too: keep only named skills, otherwise
-    // the "required skills" section renders blank pills.
-    const roleSkills = (((role?.full_form_json as any)?.skills || []) as any[]).filter((s: any) =>
-      String(typeof s === "string" ? s : s?.name ?? "").trim().length > 0,
-    );
-    const roleSalary = (role?.full_form_json as any)?.salaryMin && (role?.full_form_json as any)?.salaryMax 
-      ? `${(role?.full_form_json as any).salaryMin} - ${(role?.full_form_json as any).salaryMax} ${(role?.full_form_json as any).salaryCurrency || 'EUR'}` 
-      : "";
-    const roleRemote = (role?.full_form_json as any)?.remotePolicy || "";
-    const roleTeamSize = (role?.full_form_json as any)?.teamSize || "";
-    const roleReportsTo = (role?.full_form_json as any)?.reportsTo || "";
+    const roleSuccess6 = (role?.success_6_months as string) || "";
+    const roleSkills = (Array.isArray(role?.skills) ? role.skills : []) as Array<{ name?: string; importance?: string | null }>;
+    const salaryRange = role?.salary_range as { min?: string; max?: string; currency?: string } | undefined;
+    const roleSalary =
+      salaryRange?.min && salaryRange?.max
+        ? `${salaryRange.min} – ${salaryRange.max} ${salaryRange.currency || "EUR"}`
+        : "";
+    const roleRemoteRaw = (role?.work_mode as string) || "";
+    const roleTeamSize = (role?.team_size as string) || "";
+    const roleReportsTo = (role?.reporting_to as string) || "";
 
     const typeLabel = (val: string) => {
       const map: Record<string, string> = {
@@ -463,6 +461,16 @@ export default function PublicApplyPage() {
       };
       return map[val] || val;
     };
+
+    const workModeLabel = (val: string) => {
+      const map: Record<string, string> = {
+        Remote: tr("roles.option.remote", "Télétravail"),
+        "Hybrid (1-2 days/wk)": tr("roles.option.hybrid", "Hybride (1-2 j/sem.)"),
+        "Onsite Required": tr("roles.option.onsite", "Présentiel obligatoire"),
+      };
+      return map[val] || val;
+    };
+    const roleRemote = roleRemoteRaw ? workModeLabel(roleRemoteRaw) : "";
 
     return (
       <div className="min-h-screen bg-[var(--bg-deep)] flex flex-col items-center py-12 px-4 sm:px-6 lg:px-8">
@@ -551,10 +559,10 @@ export default function PublicApplyPage() {
                   {tr("apply.public.skills", "Compétences requises")}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {(roleSkills as any[]).map((s: any, i: number) => (
+                  {roleSkills.map((s, i) => (
                     <span key={i} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-dim)] px-3 py-1 text-xs font-medium text-[var(--accent)]">
-                      {typeof s === 'string' ? s : s.name}
-                      {s.importance === 'Essentiel' && ' ⭐'}
+                      {s.name}
+                      {(s.importance === "Essentiel" || s.importance === "Core") && " ⭐"}
                     </span>
                   ))}
                 </div>

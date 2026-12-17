@@ -36,6 +36,7 @@ export interface Role {
   applicationsCount: number;
   shareLink: string;
   metadataMissing?: boolean;
+  showSalaryOnPublicOffer?: boolean;
   applicationForm?: Array<Record<string, any>>;
   roleDna?: {
     mission90Days?: string;
