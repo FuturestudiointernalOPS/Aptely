@@ -89,9 +89,14 @@ export const uploadVaultFile = asyncHandler(
 
     if (uploadError) throw new AppError(500, `Storage upload failed: ${uploadError.message}`);
 
-    const { data: urlData } = supabaseAdmin.storage.from(VAULT_BUCKET).getPublicUrl(storagePath);
+    const { data: signed, error: signError } = await supabaseAdmin.storage
+      .from(VAULT_BUCKET)
+      .createSignedUrl(storagePath, 60 * 60 * 24 * 7); // 7 days
+    if (signError || !signed?.signedUrl) {
+      throw new AppError(500, `Failed to sign proof URL: ${signError?.message ?? "unknown"}`);
+    }
 
-    res.status(201).json({ data: { url: urlData.publicUrl } });
+    res.status(201).json({ data: { url: signed.signedUrl, path: storagePath } });
   }
 );
 

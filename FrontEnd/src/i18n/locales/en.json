@@ -4548,5 +4548,7 @@
   "access.denied.goToMySpace": "Go to my space",
   "apply.public.success.emailHint": "A confirmation email has been sent. You can also open your candidate space below.",
   "apply.public.closed.title": "Applications closed",
-  "apply.public.closed.description": "This role is no longer accepting applications."
+  "apply.public.closed.description": "This role is no longer accepting applications.",
+  "auth.register.otp.createFailed": "Could not send the code. Please try again shortly.",
+  "auth.register.otp.rateLimited": "Too many requests. Wait a few minutes and try again."
 }

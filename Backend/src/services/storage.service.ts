@@ -17,7 +17,8 @@ export const STORAGE_BUCKETS = {
   CV_STUDIO_FILES: "cv-studio-files",
 } as const;
 
-const PUBLIC_BUCKETS: readonly string[] = [STORAGE_BUCKETS.AVATARS, "logos", "vault-proofs"];
+// vault-proofs stays private: proofs are served via signed URLs (see vault.controller).
+const PUBLIC_BUCKETS: readonly string[] = [STORAGE_BUCKETS.AVATARS, "logos"];
 
 const STORAGE_CONFIG = {
   [STORAGE_BUCKETS.DOCUMENTS]: {

@@ -4548,5 +4548,7 @@
   "access.denied.goToMySpace": "Aller à mon espace",
   "apply.public.success.emailHint": "Un e-mail de confirmation vous a été envoyé. Vous pouvez aussi ouvrir votre espace candidat ci-dessous.",
   "apply.public.closed.title": "Candidatures closes",
-  "apply.public.closed.description": "Cette offre n'accepte plus de candidatures."
+  "apply.public.closed.description": "Cette offre n'accepte plus de candidatures.",
+  "auth.register.otp.createFailed": "Impossible d'envoyer le code. Réessayez dans un moment.",
+  "auth.register.otp.rateLimited": "Trop de demandes. Attendez quelques minutes avant de réessayer."
 }
