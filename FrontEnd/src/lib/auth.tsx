@@ -27,12 +27,14 @@ interface AuthContextValue {
     user: AuthUser | null;
     loading: boolean;
     login: (email: string, password: string) => Promise<{ success: boolean; institutionId?: string | null; activeInstitutionId?: string | null; profileRole?: string | null; isSuperAdmin?: boolean; error?: string }>;
-    logout: () => void;
+    logout: () => Promise<void>;
     setInstitutionId: (institutionId: string | null) => void;
     setAvatarUrl: (avatarUrl: string | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+const LOGOUT_REQUESTS_TIMEOUT_MS = 3000;
 
 // ── Cookie helpers ───────────────────────────────────────────────────────────
 
@@ -251,21 +253,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     }, [scheduleTokenRefresh]);
 
-    const logout = useCallback(() => {
-        // Best-effort server-side session revocation (proxy reads httpOnly cookie, adds auth header)
-        void fetch(PROXY_API.authLogout, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-        }).catch((err) => {
-            console.warn("[AUTH] Logout revocation failed:", err);
-        });
-
+    // Callers navigate right after logout; a full-page navigation cancels requests still
+    // in flight, which left the httpOnly session cookies in place. Wait for both
+    // requests (bounded, so a slow network never traps the user) before resolving.
+    const logout = useCallback(async () => {
         if (autoRefreshTimerRef.current) {
             clearTimeout(autoRefreshTimerRef.current);
         }
 
+        // Server-side session revocation (proxy reads httpOnly cookie, adds auth header)
+        const revocation = fetch(PROXY_API.authLogout, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            keepalive: true,
+        }).catch((err) => {
+            console.warn("[AUTH] Logout revocation failed:", err);
+        });
         // Clear all auth cookies (including httpOnly) via server route
-        void fetch(AUTH_INTERNAL.clearCookies, { method: "POST" }).catch(() => {});
+        const cookieClearing = fetch(AUTH_INTERNAL.clearCookies, { method: "POST", keepalive: true });
+
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+            Promise.allSettled([revocation, cookieClearing]),
+            new Promise<void>((resolve) => {
+                timeoutId = setTimeout(resolve, LOGOUT_REQUESTS_TIMEOUT_MS);
+            }),
+        ]);
+        clearTimeout(timeoutId);
+
         deleteCookie("user_email");
         deleteCookie("hr_token_expiry");
         if (typeof window !== "undefined") {

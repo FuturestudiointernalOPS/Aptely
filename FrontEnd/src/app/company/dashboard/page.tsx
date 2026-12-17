@@ -5,7 +5,6 @@ import {
   getRecentRolesServer,
   getRecentApplicationsServer,
   getInstitutionInterviewsServer,
-  getMyInterviewsServer,
 } from "@/lib/apiServer";
 import {
   Briefcase,
@@ -57,7 +56,7 @@ function formatDateTime(iso: string | null, locale: Locale): string {
   });
 }
 
-type StatKey = "toProcess" | "screening" | "validated" | "openRoles" | "myInterviews" | "evaluationsDue";
+type StatKey = "toProcess" | "screening" | "validated" | "openRoles";
 
 /** What each level of responsibility sees. Every block is also filtered by the member's permissions. */
 type DashboardLayout = {
@@ -80,14 +79,8 @@ const LAYOUTS: Record<string, DashboardLayout> = {
   OWNER: FULL_LAYOUT,
   ADMIN: FULL_LAYOUT,
   HR_LEAD: FULL_LAYOUT,
-  // No job-post management, no team page: pipeline, interviews and offers.
-  STANDARD_HR: { stats: ["toProcess", "screening", "validated"], interviews: true, activity: true, roles: true, team: false },
-  // Interviewers: their own interviews and the evaluations they still owe.
-  HIRING_MANAGER: { stats: ["toProcess", "myInterviews", "evaluationsDue"], interviews: true, activity: true, roles: false, team: false },
-  RECRUITER: { stats: ["toProcess", "myInterviews", "evaluationsDue"], interviews: true, activity: true, roles: false, team: false },
-  // Custom roles: the full layout, narrowed by the role's own permissions.
+  // Safe default for an unresolved role.
   DEFAULT: FULL_LAYOUT,
-  MEMBER: { stats: [], interviews: false, activity: false, roles: false, team: false },
 };
 
 function StatCard({ href, label, value }: { href: string; label: string; value: number }) {
@@ -149,23 +142,14 @@ export default async function DashboardPage() {
     getMyPermissionsServer(),
   ]);
 
-  // The owner has no role_specialization (only the OWNER membership status).
+  // Two company roles: Owner (OWNER + ADMIN, both owner-level) and HR. The API already folds
+  // any legacy role into HR_LEAD; the owner may have no role_specialization (status only).
   const roleKey = perms.roleSpecialization ?? perms.membershipStatus ?? "";
-  const profileKey =
-    ["OWNER", "ADMIN", "HR_LEAD", "STANDARD_HR", "HIRING_MANAGER", "RECRUITER"].includes(roleKey)
-      ? roleKey
-      : ["MEMBER", "ACTIVE"].includes(roleKey)
-      ? "MEMBER"
-      : "DEFAULT";
+  const profileKey = ["OWNER", "ADMIN"].includes(roleKey) ? "OWNER" : roleKey === "HR_LEAD" || roleKey === "ACTIVE" ? "HR_LEAD" : "DEFAULT";
   const layout = LAYOUTS[profileKey];
   const PROFILE_DEFAULTS: Record<string, { title: string; subtitle: string }> = {
     OWNER: { title: "Company overview", subtitle: "Hiring and team at a glance" },
-    ADMIN: { title: "Company administration", subtitle: "Team and hiring operations" },
     HR_LEAD: { title: "HR Command Center", subtitle: "Real-time role and talent management" },
-    STANDARD_HR: { title: "HR workspace", subtitle: "Applications, interviews and offers" },
-    HIRING_MANAGER: { title: "Hiring manager workspace", subtitle: "Your candidates and interviews" },
-    RECRUITER: { title: "Recruiter workspace", subtitle: "Applications to screen and your interviews" },
-    MEMBER: { title: "My workspace", subtitle: "Your company space" },
     DEFAULT: { title: "Dashboard", subtitle: "Your company space" },
   };
   const profile = PROFILE_DEFAULTS[profileKey];
@@ -176,17 +160,10 @@ export default async function DashboardPage() {
   const canInterviews = can("interviews.manage");
   const canQueue = can("applications.decide") || can("offers.manage");
   const canRolesManage = can("roles.create") || can("roles.update");
-  const canMembers = can("members.view");
-  // The team page itself is limited to owner/admin/HR lead (custom roles: members.view),
-  // so the team block must follow the same rule or its link would lead to "access denied".
-  const canOpenTeamPage = ["OWNER", "ADMIN", "HR_LEAD"].includes(roleKey) || (roleKey === "CUSTOM" && canMembers);
+  // The team page is open to every company role (Owner and HR).
+  const canOpenTeamPage = ["OWNER", "ADMIN", "HR_LEAD"].includes(roleKey);
 
-  // Interviewers only see the interviews they take part in; the others the company-wide upcoming ones.
-  const interviewsAssignedOnly = roleKey === "RECRUITER" || roleKey === "HIRING_MANAGER";
-  const myInterviews = interviewsAssignedOnly && canInterviews ? await getMyInterviewsServer(3) : null;
-  const interviews = myInterviews
-    ? myInterviews.upcoming
-    : layout.interviews && canInterviews
+  const interviews = layout.interviews && canInterviews
     ? await getInstitutionInterviewsServer(3, { upcomingOnly: true })
     : [];
 
@@ -204,16 +181,11 @@ export default async function DashboardPage() {
   addStat("screening", canApps, ROUTES.company.recruitmentApplicationsAnalysing, t(locale, "dashboard.stats.inReview", "Screening"), stats.analyzingApplications);
   addStat("validated", canApps, ROUTES.company.recruitment.applications, t(locale, "dashboard.stats.validated", "Validated"), stats.validatedApplications);
   addStat("openRoles", canApps, ROUTES.company.recruitment.roles, t(locale, "dashboard.cards.activeRoles", "Open Roles"), stats.activeRoles);
-  addStat("myInterviews", canInterviews && !!myInterviews, ROUTES.company.recruitment.interviews, t(locale, "dashboard.stats.myInterviews", "My interviews"), myInterviews?.upcoming.length ?? 0);
-  addStat("evaluationsDue", canInterviews && !!myInterviews, ROUTES.company.recruitment.interviews, t(locale, "dashboard.stats.evaluationsDue", "Evaluations due"), myInterviews?.evaluationsDue ?? 0);
 
   // "Needs your attention": what this member can act on right now.
   const attention: Array<{ key: string; label: string; count: number; href: string }> = [];
   if (canApps && layout.stats.includes("toProcess") && stats.pendingApplications > 0) {
     attention.push({ key: "pending", label: t(locale, "dashboard.attention.pending", "Applications to process"), count: stats.pendingApplications, href: ROUTES.company.recruitment.applications });
-  }
-  if (myInterviews && myInterviews.evaluationsDue > 0) {
-    attention.push({ key: "evaluations", label: t(locale, "dashboard.attention.evaluations", "Evaluations to submit"), count: myInterviews.evaluationsDue, href: ROUTES.company.recruitment.interviews });
   }
   if (showRoles && canRolesManage && stats.activeRolesWithoutApplications > 0) {
     attention.push({ key: "noApplicants", label: t(locale, "dashboard.attention.noApplicants", "Open job posts without applicants"), count: stats.activeRolesWithoutApplications, href: ROUTES.company.recruitment.roles });
@@ -341,9 +313,7 @@ export default async function DashboardPage() {
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            {interviewsAssignedOnly
-              ? t(locale, "dashboard.myUpcomingInterviews", "My upcoming interviews")
-              : t(locale, "dashboard.upcomingInterviews", "Upcoming interviews")}
+            {t(locale, "dashboard.upcomingInterviews", "Upcoming interviews")}
           </h2>
           <Link href={ROUTES.company.recruitment.interviews} className="text-[var(--accent)] text-xs font-semibold hover:opacity-80 transition-opacity">
             {t(locale, "dashboard.openInterviews", "Open interviews")}
@@ -356,11 +326,9 @@ export default async function DashboardPage() {
             <p className="text-sm text-[var(--text-muted)] text-center">
               {t(locale, "dashboard.noInterviews", "No interviews scheduled yet.")}
             </p>
-            {!interviewsAssignedOnly && (
             <Link href={ROUTES.company.recruitment.interviews} className="text-xs text-[var(--accent)] font-semibold hover:opacity-80 transition-opacity">
               {t(locale, "dashboard.scheduleInterview", "Schedule an interview")}
             </Link>
-            )}
           </div>
         ) : (
           <ul className="space-y-1.5">

@@ -59,7 +59,7 @@ router.get("/:id", getRoleById);
  * @desc    Mise à jour des métadonnées d'un rôle
  * @access  HR (institution owner)
  */
-router.patch("/:id", validate(updateRoleSchema), updateRole);
+router.patch("/:id", requirePermission("roles.update"), validate(updateRoleSchema), updateRole);
 
 /**
  * @route   DELETE /roles/:id
@@ -71,9 +71,9 @@ router.delete("/:id", requirePermission("roles.delete"), deleteRole);
 /**
  * @route   PATCH /roles/:id/status
  * @desc    Changer le statut du rôle (ACTIVE | DRAFT | CLOSED | CANCELLED)
- * @access  HR (institution owner)
+ * @access  HR (roles.update)
  */
-router.patch("/:id/status", validate(updateRoleStatusSchema), updateRoleStatus);
+router.patch("/:id/status", requirePermission("roles.update"), validate(updateRoleStatusSchema), updateRoleStatus);
 
 /**
  * @route   GET /roles/:id/share-link
@@ -85,16 +85,16 @@ router.get("/:id/share-link", getRoleShareLink);
 /**
  * @route   PATCH /roles/:id/dna
  * @desc    Mettre à jour le Role DNA (mission, problèmes, contraintes...)
- * @access  HR (institution owner)
+ * @access  HR (roles.update)
  */
-router.patch("/:id/dna", validate(updateRoleDnaSchema), updateRoleDna);
+router.patch("/:id/dna", requirePermission("roles.update"), validate(updateRoleDnaSchema), updateRoleDna);
 
 /**
  * @route   POST /roles/:id/evaluate
  * @desc    Déclencher l'analyse IA pour toutes les candidatures PENDING
- * @access  HR (institution owner)
+ * @access  HR (roles.update)
  */
-router.post("/:id/evaluate", evaluateRole);
+router.post("/:id/evaluate", requirePermission("roles.update"), evaluateRole);
 
 /**
  * @route   GET /roles/:id/applications

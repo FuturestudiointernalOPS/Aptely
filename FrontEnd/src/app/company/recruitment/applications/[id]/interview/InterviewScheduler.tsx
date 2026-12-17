@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from "react
 const JitsiEmbed = lazy(() => import("@/components/JitsiEmbed"));
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getClientLocale, t } from "@/lib/i18n";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
 import { getPersonalSettings } from "@/lib/api";
 import InterviewHistory from "./InterviewHistory";
 import { apiFetch } from "@/lib/apiHelper";
@@ -199,10 +199,18 @@ export default function InterviewScheduler({
 
   const statusLabel = (status: string) => {
     if (status === "SCHEDULED") return tr("interview.scheduler.status.scheduled", "Scheduled");
+    if (status === "PENDING_CANDIDATE_BOOKING") return tr("interview.scheduler.status.pendingBooking", "Awaiting booking");
     if (status === "COMPLETED") return tr("interview.scheduler.status.completed", "Completed");
     if (status === "CANCELLED") return tr("interview.scheduler.status.cancelled", "Cancelled");
     if (status === "DRAFT") return tr("interview.scheduler.status.draft", "Draft");
     return status || tr("interview.scheduler.status.unknown", "Unknown");
+  };
+
+  const interviewTypeLabel = (type: string | null | undefined) => {
+    if (type === "TECH_REVIEW") return tr("interview.scheduler.category.techReview", "Technical Review");
+    if (type === "CULTURE_FIT" || type === "PERSONALITY") return tr("interview.scheduler.category.personality", "Personality Test");
+    if (type === "CUSTOM") return tr("interview.scheduler.category.custom", "Other / Custom");
+    return type || tr("interview.scheduler.unknown", "Unknown");
   };
 
   const formatTime = useCallback((iso: string): string => {
@@ -280,7 +288,8 @@ export default function InterviewScheduler({
   const [activeSlotPopover, setActiveSlotPopover] = useState<string | null>(null);
 
   // ── Google Calendar ──
-  const [selectedMeetingProvider, setSelectedMeetingProvider] = useState<"GOOGLE_MEET" | "TEAMS" | "MANUAL" | "JITSI">("MANUAL");
+  const [selectedMeetingProvider, setSelectedMeetingProvider] = useState<"GOOGLE_MEET" | "TEAMS" | "MANUAL" | "JITSI">("JITSI");
+  const [bookingWindowProposed, setBookingWindowProposed] = useState(false);
   const [manualMeetingUrl, setManualMeetingUrl] = useState("");
   const [questionPackLoading, setQuestionPackLoading] = useState(false);
   const [questionCount, setQuestionCount] = useState(6);
@@ -689,9 +698,11 @@ export default function InterviewScheduler({
       return;
     }
 
+    setBookingWindowProposed(false);
     setScheduledAt(scheduled.scheduledAt ?? selectedSlot);
     setMeetingLink(scheduled.meetingLink ?? null);
     setMeetingLocation(scheduled.meetingLocation ?? meetingLocation);
+    setTemplateInitialized(null);
 
     // Emails are sent manually by HR via the notification panel below (step 4)
     setSuccess(tr("interview.scheduler.success.scheduledNoNotify", "Interview scheduled successfully."));
@@ -703,6 +714,39 @@ export default function InterviewScheduler({
       setCanLeaveAfterConfirm(false);
       setTimeout(() => setCanLeaveAfterConfirm(true), 700);
     }
+  };
+
+  const proposeCandidateWindow = async () => {
+    if (!interviewId || saving) return;
+    setSaving(true);
+    setError(null);
+    const fromDate = new Date();
+    const toDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const res = await apiFetch(interviewProposeWindowApi(interviewId), "HR", {
+      method: "POST",
+      body: JSON.stringify({
+        from: fromDate.toISOString(),
+        to: toDate.toISOString(),
+        workingHoursStart: `${pad2(workingHoursStart)}:00`,
+        workingHoursEnd: `${pad2(workingHoursEnd)}:00`,
+      }),
+    });
+    if (!res || (res as { isAuthError?: boolean }).isAuthError) {
+      setError(tr("interview.scheduler.error.proposeWindow", "Unable to propose candidate booking slots. Please try again."));
+      setSaving(false);
+      return;
+    }
+    const tokenFromRes = (res as { bookingToken?: string; booking_token?: string }).bookingToken
+      ?? (res as { booking_token?: string }).booking_token;
+    if (tokenFromRes) setBookingToken(tokenFromRes);
+    setScheduledAt(null);
+    setBookingWindowProposed(true);
+    setTemplateInitialized(null);
+    setSuccess(tr("interview.scheduler.success.proposedWindow", "Booking window opened for candidate."));
+    setStep(4);
+    await refreshInterviewHistory();
+    setSaving(false);
   };
 
   const saveInterviewers = async () => {
@@ -730,7 +774,7 @@ export default function InterviewScheduler({
 
   const copyBookingLink = () => {
     if (!bookingToken) return;
-    const link = absoluteUrl(interviewBookPath(bookingToken));
+    const link = absoluteUrl(localizePath(interviewBookPath(bookingToken), locale));
     navigator.clipboard.writeText(link);
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 2000);
@@ -1634,6 +1678,30 @@ export default function InterviewScheduler({
               </div>
             )}
 
+            {/* Candidate self-booking window */}
+            {interviewId && !planningOnly && (
+              <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[var(--accent)]" />
+                  <h3 className="font-bold text-[var(--text-primary)] text-sm">
+                    {tr("interview.scheduler.proposeWindowTitle", "Laisser le candidat choisir")}
+                  </h3>
+                </div>
+                <p className="text-[var(--text-muted)] text-xs">
+                  {tr("interview.scheduler.proposeWindowHint", "Ouvre une plage de 14 jours selon vos horaires de travail et génère un lien de réservation candidat.")}
+                </p>
+                <button
+                  type="button"
+                  onClick={proposeCandidateWindow}
+                  disabled={saving}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/50 bg-[var(--accent)]/10 hover:bg-[var(--accent)]/20 text-[var(--accent)] font-bold text-xs uppercase tracking-wide py-3 px-4 transition-colors disabled:opacity-50"
+                >
+                  {saving ? <Loader className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  {tr("interview.scheduler.proposeWindowButton", "Proposer des créneaux au candidat")}
+                </button>
+              </div>
+            )}
+
             {/* Refresh button */}
             {interviewId && (
               <button
@@ -2026,10 +2094,14 @@ export default function InterviewScheduler({
                 <CheckCircle2 className="w-8 h-8 text-emerald-400" />
               </div>
               <h2 className="text-emerald-400 font-bold text-2xl mb-1">
-                {tr("interview.scheduler.scheduledTitle", "Interview scheduled!")}
+                {bookingWindowProposed && !scheduledAt
+                  ? tr("interview.scheduler.proposedTitle", "Créneaux proposés au candidat !")
+                  : tr("interview.scheduler.scheduledTitle", "Interview scheduled!")}
               </h2>
               <p className="text-[var(--text-secondary)] text-sm">
-                <>{tr("interview.scheduler.scheduledSubtitlePrefix", "The interview has been successfully scheduled with")} {candidateName}</>
+                {bookingWindowProposed && !scheduledAt
+                  ? <>{tr("interview.scheduler.proposedSubtitlePrefix", "Un lien de réservation a été généré pour")} {candidateName}</>
+                  : <>{tr("interview.scheduler.scheduledSubtitlePrefix", "The interview has been successfully scheduled with")} {candidateName}</>}
               </p>
             </div>
 
@@ -2046,7 +2118,7 @@ export default function InterviewScheduler({
                           month: "long",
                           year: "numeric",
                         })
-                      : "—"}
+                      : tr("interview.scheduler.status.pendingBooking", "Awaiting booking")}
                   </p>
                   <p className="text-[var(--accent)] font-bold text-lg">
                     {scheduledAt ? formatTime(scheduledAt) : "—"}
@@ -2070,6 +2142,34 @@ export default function InterviewScheduler({
                     {tr("interview.scheduler.location", "Location")}
                   </p>
                   <p className="text-[var(--text-primary)] font-semibold text-sm">{meetingLocation}</p>
+                </div>
+              )}
+
+              {/* Candidate self-booking link when awaiting candidate choice */}
+              {!scheduledAt && bookingToken && (
+                <div className="bg-[var(--bg-raised)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+                  <p className="text-[var(--text-muted)] text-xs font-semibold uppercase tracking-wider">
+                    {tr("interview.scheduler.bookingLink", "Lien de réservation candidat")}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {tr("interview.scheduler.bookingLinkSendHint", "Partagez ce lien avec le candidat pour qu'il choisisse son créneau.")}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={absoluteUrl(localizePath(interviewBookPath(bookingToken), locale))}
+                      className="flex-1 bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs font-mono text-[var(--text-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={copyBookingLink}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--accent)] text-white text-xs font-bold hover:opacity-90"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {linkCopied ? tr("common.copied", "Copié !") : tr("common.copy", "Copier")}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -2141,9 +2241,19 @@ export default function InterviewScheduler({
                 value={(() => {
                   // Auto-fill template content when switching tabs
                   if (templateInitialized !== activeTemplate) {
+                    const localizedBookUrl = bookingToken ? absoluteUrl(localizePath(interviewBookPath(bookingToken), locale)) : null;
+                    const locationText = interviewType === "REMOTE"
+                      ? (meetingLink
+                          ? tr("interview.scheduler.emailTemplate.location.remote", "Video call (link below)")
+                          : tr("interview.scheduler.settings.remote", "Remote (video call)"))
+                      : (meetingLocation || tr("interview.scheduler.emailTemplate.location.office", "Our office"));
+                    const subjectPrefix = tr("interview.scheduler.emailTemplate.subjectPrefix", "Subject:");
+                    const candidateBody = (!scheduledAt && localizedBookUrl)
+                      ? `${subjectPrefix} ${tr("interview.scheduler.emailTemplate.candidate.proposeSubject", "Choose your interview slot")} — ${roleTitle}\n\n${tr("interview.scheduler.emailTemplate.hello", "Hello")} ${candidateName},\n\n${tr("interview.scheduler.emailTemplate.candidate.proposeIntro", "We would love to meet you! Please choose an interview slot for the role of")} ${roleTitle}.\n\n⏱️ ${tr("interview.scheduler.durationLabel", "Duration")}: ${durationMinutes} ${tr("interview.scheduler.duration.minutes", "minutes")}\n📍 ${tr("interview.scheduler.location", "Location")}: ${locationText}\n\n🔗 ${tr("interview.scheduler.bookingLink", "Booking link")}: ${localizedBookUrl}\n\n${tr("interview.scheduler.emailTemplate.candidate.outro", "We look forward to meeting you.")}\n\n${tr("interview.scheduler.emailTemplate.regards", "Best regards")},\n${tr("interview.scheduler.emailTemplate.team", "Aptely Recruiting Team")}.`
+                      : `${subjectPrefix} ${tr("interview.scheduler.emailTemplate.candidate.subject", "Interview confirmation")} — ${roleTitle}\n\n${tr("interview.scheduler.emailTemplate.hello", "Hello")} ${candidateName},\n\n${tr("interview.scheduler.emailTemplate.candidate.intro", "We are pleased to confirm your interview for the role of")} ${roleTitle}.\n\n📅 ${tr("interview.scheduler.date", "Date")}: ${scheduledAt ? formatDate(scheduledAt) : "—"}\n🕒 ${tr("interview.scheduler.time", "Time")}: ${scheduledAt ? formatTime(scheduledAt) : "—"} (${timezone})\n📍 ${tr("interview.scheduler.location", "Location")}: ${locationText}\n\n${meetingLink ? `🔗 ${tr("interview.scheduler.meetingLink", "Meeting link")}: ${meetingLink}\n\n` : ""}${tr("interview.scheduler.emailTemplate.candidate.outro", "We look forward to meeting you.")}\n\n${tr("interview.scheduler.emailTemplate.regards", "Best regards")},\n${tr("interview.scheduler.emailTemplate.team", "Aptely Recruiting Team")}.`;
                     const templates: Record<string, string> = {
-                      candidate: `Subject: ${tr("interview.scheduler.emailTemplate.candidate.subject", "Interview confirmation")} — ${roleTitle}\n\n${tr("interview.scheduler.emailTemplate.hello", "Hello")} ${candidateName},\n\n${tr("interview.scheduler.emailTemplate.candidate.intro", "We are pleased to confirm your interview for the role of")} ${roleTitle}.\n\n📅 ${tr("interview.scheduler.date", "Date")}: ${scheduledAt ? formatDate(scheduledAt) : "—"}\n🕒 ${tr("interview.scheduler.time", "Time")}: ${scheduledAt ? formatTime(scheduledAt) : "—"} (${timezone})\n📍 ${tr("interview.scheduler.location", "Location")}: ${interviewType === "REMOTE" ? tr("interview.scheduler.emailTemplate.location.remote", "Video call (link below)") : (meetingLocation || tr("interview.scheduler.emailTemplate.location.office", "Our office"))}\n\n${meetingLink ? `🔗 ${tr("interview.scheduler.meetingLink", "Meeting link")}: ${meetingLink}\n\n` : ""}${bookingToken ? `🔗 ${tr("interview.scheduler.emailTemplate.bookingLink", "Reschedule link")}: ${absoluteUrl(interviewBookPath(bookingToken))}\n\n` : ""}${tr("interview.scheduler.emailTemplate.candidate.outro", "We look forward to meeting you.")}\n\n${tr("interview.scheduler.emailTemplate.regards", "Best regards")},\n${tr("interview.scheduler.emailTemplate.team", "Aptely Recruiting Team")}.`,
-                      interviewer: `Subject: ${tr("interview.scheduler.emailTemplate.interviewer.subject", "Interview invitation")} — ${candidateName} (${roleTitle})\n\n${tr("interview.scheduler.emailTemplate.interviewer.intro", "You are invited to join the interview.")}\n\n📅 ${tr("interview.scheduler.date", "Date")}: ${scheduledAt ? formatDate(scheduledAt) : "—"}\n🕒 ${tr("interview.scheduler.time", "Time")}: ${scheduledAt ? formatTime(scheduledAt) : "—"}\n⏱️ ${tr("interview.scheduler.durationLabel", "Duration")}: ${durationMinutes} ${tr("interview.scheduler.duration.minutes", "minutes")}\n📍 ${tr("interview.scheduler.format", "Format")}: ${interviewType === "REMOTE" ? tr("interview.scheduler.remoteShort", "Remote") : tr("interview.scheduler.inPersonShort", "In-person")}\n🔗 ${tr("interview.scheduler.emailTemplate.linkOrLocation", "Link/Location")}: ${meetingLink || meetingLocation || tr("interview.scheduler.emailTemplate.location.officeMain", "Main office")}\n\n${tr("interview.scheduler.emailTemplate.interviewer.outro", "Please submit your feedback right after the interview.")}`,
+                      candidate: candidateBody,
+                      interviewer: `${subjectPrefix} ${tr("interview.scheduler.emailTemplate.interviewer.subject", "Interview invitation")} — ${candidateName} (${roleTitle})\n\n${tr("interview.scheduler.emailTemplate.interviewer.intro", "You are invited to join the interview.")}\n\n📅 ${tr("interview.scheduler.date", "Date")}: ${scheduledAt ? formatDate(scheduledAt) : tr("interview.scheduler.status.pendingBooking", "Awaiting booking")}\n🕒 ${tr("interview.scheduler.time", "Time")}: ${scheduledAt ? formatTime(scheduledAt) : "—"}\n⏱️ ${tr("interview.scheduler.durationLabel", "Duration")}: ${durationMinutes} ${tr("interview.scheduler.duration.minutes", "minutes")}\n📍 ${tr("interview.scheduler.format", "Format")}: ${interviewType === "REMOTE" ? tr("interview.scheduler.remoteShort", "Remote") : tr("interview.scheduler.inPersonShort", "In-person")}\n🔗 ${tr("interview.scheduler.emailTemplate.linkOrLocation", "Link/Location")}: ${meetingLink || meetingLocation || tr("interview.scheduler.emailTemplate.location.officeMain", "Main office")}\n\n${tr("interview.scheduler.emailTemplate.interviewer.outro", "Please submit your feedback right after the interview.")}`,
                     };
                     // Schedule the state update for next render
                     setTimeout(() => {
@@ -2328,7 +2438,7 @@ export default function InterviewScheduler({
                       <h3 className="text-sm font-bold text-[var(--text-primary)]">{h.name || tr("interview.scheduler.untitledInterview", "Untitled interview")}</h3>
                       <div className="flex flex-wrap gap-2 mt-1">
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[var(--bg-raised)] border border-[var(--border)] text-[var(--text-muted)] uppercase tracking-wider">
-                          {h.interviewType || tr("interview.scheduler.unknown", "Unknown")}
+                          {interviewTypeLabel(h.interviewType)}
                         </span>
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
                           h.status === "COMPLETED" ? "bg-emerald-400/10 text-emerald-400" :

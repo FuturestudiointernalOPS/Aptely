@@ -34,11 +34,12 @@ export function SlideOverDrawer({ isOpen, onClose, title, children }: SlideOverD
             <div className="absolute inset-0 bg-black/50" onClick={onClose} />
             <div
                 className="relative w-full max-w-xl h-full bg-[var(--bg-surface)] border-l border-[var(--border)] flex flex-col shadow-2xl"
-                style={{ animation: "drawerSlideIn 0.25s ease-out" }}
             >
                 <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border)] flex-shrink-0">
                     <h2 className="font-bold text-[var(--text-primary)]">{title}</h2>
                     <button
+                        type="button"
+                        aria-label="Fermer"
                         onClick={onClose}
                         className="w-8 h-8 rounded-lg bg-[var(--bg-raised)] border border-[var(--border)] flex items-center justify-center hover:border-[var(--accent)] transition-colors"
                     >

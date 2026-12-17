@@ -3,32 +3,21 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Settings,
   User2,
-  Mail,
   Lock,
   Trash2,
-  Save,
-  Loader2,
-  CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { getClientLocale, t } from "@/lib/i18n";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
+import { ROUTES } from "@/lib/routes";
+import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 
 export default function CandidateSettingsPage() {
-  const { user, logout, setAvatarUrl } = useAuth();
+  const { user, logout } = useAuth();
   const locale = getClientLocale();
   const tr = (key: string, fallback: string) => t(locale, key, fallback);
   const router = useRouter();
-
-  // Password change
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordSuccess, setPasswordSuccess] = useState("");
 
   // Delete account
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -36,49 +25,23 @@ export default function CandidateSettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  const handlePasswordChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError("");
-    setPasswordSuccess("");
-
-    if (newPassword.length < 8) {
-      setPasswordError(tr("settings.password.tooShort", "Password must be at least 8 characters."));
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError(tr("settings.password.mismatch", "Passwords do not match."));
-      return;
-    }
-
-    setChangingPassword(true);
-    try {
-      const { supabase } = await import("@/lib/supabase");
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) {
-        setPasswordError(error.message);
-      } else {
-        setPasswordSuccess(tr("settings.password.success", "Password updated successfully."));
-        setCurrentPassword("");
-        setNewPassword("");
-        setConfirmPassword("");
-      }
-    } catch (err) {
-      setPasswordError(tr("settings.password.error", "Failed to update password."));
-    } finally {
-      setChangingPassword(false);
-    }
-  };
-
   const handleDeleteAccount = async () => {
     if (deleteConfirmText !== "DELETE") return;
     setDeleting(true);
     setDeleteError("");
     try {
-      const { apiFetch } = await import("@/lib/apiHelper");
+      const { apiFetch, isApiSuccess } = await import("@/lib/apiHelper");
       const { authMeDeleteApi } = await import("@/lib/routes");
-      await apiFetch(authMeDeleteApi, "HR", { method: "DELETE" });
+      const res = await apiFetch(authMeDeleteApi, "HR", {
+        method: "DELETE",
+        body: JSON.stringify({ confirm: true }),
+      });
+      if (!isApiSuccess(res)) {
+        setDeleteError(tr("settings.delete.error", "Failed to delete account. You may have active memberships that prevent deletion."));
+        return;
+      }
       await logout();
-      router.push("/login");
+      router.push(localizePath(ROUTES.login, locale));
     } catch (err) {
       setDeleteError(tr("settings.delete.error", "Failed to delete account. You may have active memberships that prevent deletion."));
     } finally {
@@ -134,58 +97,7 @@ export default function CandidateSettingsPage() {
           </h2>
         </div>
 
-        {passwordSuccess && (
-          <div className="bg-emerald-400/10 border border-emerald-400/20 rounded-xl p-3 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <p className="text-sm text-emerald-400">{passwordSuccess}</p>
-          </div>
-        )}
-        {passwordError && (
-          <div className="bg-red-400/10 border border-red-400/20 rounded-xl p-3 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-400" />
-            <p className="text-sm text-red-400">{passwordError}</p>
-          </div>
-        )}
-
-        <form onSubmit={handlePasswordChange} className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-              {tr("settings.password.new", "Nouveau mot de passe")}
-            </label>
-            <input
-              type="password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              minLength={8}
-              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-raised)] border border-[var(--border)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-              placeholder="••••••••"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
-              {tr("settings.password.confirm", "Confirmer le mot de passe")}
-            </label>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              minLength={8}
-              className="w-full px-3 py-2 rounded-lg bg-[var(--bg-raised)] border border-[var(--border)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-              placeholder="••••••••"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={changingPassword || !newPassword || !confirmPassword}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
-          >
-            {changingPassword ? (
-              <><Loader2 className="w-4 h-4 animate-spin" />{tr("settings.password.saving", "Enregistrement...")}</>
-            ) : (
-              <><Save className="w-4 h-4" />{tr("settings.password.save", "Changer le mot de passe")}</>
-            )}
-          </button>
-        </form>
+        <ChangePasswordForm />
       </div>
 
       {/* Danger zone */}

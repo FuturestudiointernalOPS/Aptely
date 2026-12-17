@@ -166,7 +166,7 @@ export default function OffersPage() {
             <EmptyState
               icon={<FileText className="w-6 h-6" />}
               title={t(locale, "individual.offers.noOffers.title", "No offers yet")}
-              description={t(locale, "individual.offers.noOffers.subtitle", "Offers from institutions will appear here once sent.")}
+              description={t(locale, "individual.offers.noOffers.subtitle", "Offers from companies will appear here once sent.")}
             />
           </div>
         ) : (

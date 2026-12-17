@@ -776,19 +776,19 @@ paths:
               type: object
               required: [role_specialization]
               properties:
-                role_specialization: { type: string }
+                role_specialization: { type: string, enum: [ADMIN, HR_LEAD], description: "ADMIN = Owner-level, HR_LEAD = HR" }
       responses:
         "200": { description: Updated }
 
   /institution/custom-roles:
     get:
       tags: [Institution]
-      summary: List custom roles
+      summary: List custom roles (deprecated - custom roles were removed, always empty)
       responses:
         "200": { description: Custom roles }
     post:
       tags: [Institution]
-      summary: Create custom role
+      summary: Create custom role (removed - always answers 410 Gone)
       requestBody:
         required: true
         content:

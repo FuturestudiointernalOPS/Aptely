@@ -132,4 +132,9 @@ if (env.NODE_ENV === "production" && !env.FRONTEND_URL.includes("https")) {
   console.warn("⚠️  WARNING: FRONTEND_URL should use HTTPS in production");
 }
 
+if (env.NODE_ENV === "production" && !env.WEBHOOK_SECRET_KEY) {
+  console.error("❌ FATAL: WEBHOOK_SECRET_KEY is required in production");
+  process.exit(1);
+}
+
 process.stderr.write("✅ Environment variables validated successfully\n");

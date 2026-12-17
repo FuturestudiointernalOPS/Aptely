@@ -12,12 +12,10 @@ import {
   removeInstitutionMember,
   updateInstitutionMemberStatus,
   transferOwnership,
-  getCustomRoles,
   updateMemberRoleSpecialization,
   HRMember,
   JoinRequest,
   InstitutionSettings,
-  type CustomRole,
 } from "@/lib/api";
 import { useAuth, useRequireInstitution } from "@/lib/auth";
 import { roleRank, useWorkspace } from "@/lib/workspace";
@@ -47,17 +45,15 @@ import {
   ROUTES,
   API,
   institutionInvitationsApi,
+  institutionInviteRegenerateApi,
 } from "@/lib/routes";
 
 // i18n label keys for built-in role_specialization values (role-change dropdown + badges).
 const ROLE_LABEL_KEYS: Record<string, [string, string]> = {
-  OWNER: ["perm.role.owner", "Propriétaire"],
-  ADMIN: ["perm.role.admin", "Administrateur"],
-  HR_LEAD: ["perm.role.hrLead", "Responsable RH"],
-  STANDARD_HR: ["perm.role.standardHr", "RH"],
-  HIRING_MANAGER: ["perm.role.hiringManager", "Manager recruteur"],
-  RECRUITER: ["perm.role.recruiter", "Recruteur"],
-  MEMBER: ["perm.role.member", "Membre"],
+  // Only two company roles are exposed: Owner (OWNER + ADMIN) and HR.
+  OWNER: ["perm.role.owner", "Owner"],
+  ADMIN: ["perm.role.owner", "Owner"],
+  HR_LEAD: ["perm.role.hr", "RH"],
 };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -84,11 +80,11 @@ function getStatusLabel(
 ) {
   switch (status) {
     case "OWNER":
-      return translate("institution.hr.status.owner", "Owner");
     case "ADMIN":
-      return translate("institution.hr.status.admin", "Admin");
+      return translate("institution.hr.status.owner", "Owner");
     case "ACTIVE":
-      return translate("institution.hr.status.member", "Member");
+    case "MEMBER":
+      return translate("institution.hr.status.member", "Actif");
     case "PENDING":
       return translate("institution.hr.status.pending", "Pending");
     case "SUSPENDED":
@@ -127,19 +123,21 @@ export default function TeamManagementPage() {
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [inviteModalFeedback, setInviteModalFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<string>("MEMBER");
+  const [inviteRole, setInviteRole] = useState<string>("HR_LEAD");
   const [inviteJobPositionId, setInviteJobPositionId] = useState<string>("");
   const [jobPositions, setJobPositions] = useState<
     Array<{ id: string; title: string }>
   >([]);
   const [transferTarget, setTransferTarget] = useState<HRMember | null>(null);
   const [transferring, setTransferring] = useState(false);
-  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
   const [roleTarget, setRoleTarget] = useState<HRMember | null>(null);
-  const [selectedRoleSpec, setSelectedRoleSpec] = useState<string>("MEMBER");
-  const [selectedCustomRoleId, setSelectedCustomRoleId] = useState<string>("");
+  const [selectedRoleSpec, setSelectedRoleSpec] = useState<string>("HR_LEAD");
   const [assigningRole, setAssigningRole] = useState(false);
 
   const isOwner = currentMembership === "OWNER";
@@ -154,44 +152,15 @@ export default function TeamManagementPage() {
       ),
     [members, user?.email],
   );
-  // Self rank — CUSTOM actor uses their custom role's rank.
-  const customRoleRank = (id: string | null | undefined): number | null => {
-    if (!id) return null;
-    const r = customRoles.find((c) => c.id === id);
-    return r ? r.rank : null;
-  };
-  const selfSpec =
-    selfMember?.roleSpecialization ?? currentMembership ?? "MEMBER";
-  const actorRank =
-    selfSpec === "CUSTOM"
-      ? (customRoleRank(selfMember?.customRoleId) ?? roleRank("CUSTOM"))
-      : roleRank(selfSpec);
-  // Built-in roles the actor can assign (rank < actor's rank).
+  const selfSpec = selfMember?.roleSpecialization ?? currentMembership ?? "HR_LEAD";
+  const actorRank = roleRank(selfSpec);
+  // Roles the actor can assign (rank < actor's rank): HR for an Admin, HR + Owner for the Owner.
   const assignableRoles = useMemo(
-    () =>
-      [
-        "MEMBER",
-        "RECRUITER",
-        "HIRING_MANAGER",
-        "STANDARD_HR",
-        "HR_LEAD",
-        "ADMIN",
-      ].filter((r) => roleRank(r) < actorRank),
+    () => ["HR_LEAD", "ADMIN"].filter((r) => roleRank(r) < actorRank),
     [actorRank],
   );
-  // Custom roles the actor can assign (their rank < actor's rank).
-  const assignableCustomRoles = useMemo(
-    () => customRoles.filter((r) => r.rank < actorRank),
-    [customRoles, actorRank],
-  );
-  const canAssignCustom = assignableCustomRoles.length > 0;
-  // Target rank (CUSTOM resolves via customRoles list).
-  const targetRank = (m: HRMember): number => {
-    if (m.roleSpecialization === "CUSTOM") {
-      return customRoleRank(m.customRoleId) ?? roleRank("CUSTOM");
-    }
-    return roleRank(m.roleSpecialization ?? m.membershipStatus);
-  };
+  const targetRank = (m: HRMember): number =>
+    roleRank(m.roleSpecialization ?? m.membershipStatus);
   // Can the actor manage a given target (strictly higher rank, not self)?
   const canManageTarget = (m: HRMember) =>
     m.email.toLowerCase() !== (user?.email || "").toLowerCase() &&
@@ -231,17 +200,17 @@ export default function TeamManagementPage() {
 
   const buildInvitePayload = (email?: string) => ({
     email: email || undefined,
-    // MEMBER is the default base role. Treat it as no-scope so the default member
-    // invitation reuses the canonical institution token — the same code/link shown in
-    // Settings and returned by the "copy code/link" buttons. Only elevated roles
-    // (ADMIN, STANDARD_HR, …) mint a distinct role-scoped token. Backend defaults a
-    // canonical (no-role) join to MEMBER, so this stays behaviour-equivalent.
+    // HR is the default base role. Treat it as no-scope so the default invitation reuses the
+    // canonical institution token — the same code/link shown in Settings and returned by the
+    // "copy code/link" buttons. Only the Owner role (ADMIN) mints a distinct role-scoped token.
+    // Backend defaults a canonical (no-role) join to HR, so this stays behaviour-equivalent.
     roleSpecialization:
-      inviteRole && inviteRole !== "MEMBER" ? inviteRole : undefined,
+      inviteRole && inviteRole !== "HR_LEAD" ? inviteRole : undefined,
     jobPositionId: inviteJobPositionId || undefined,
   });
 
   const handleInviteMember = async (targetEmail?: string) => {
+    setInviteModalFeedback(null);
     try {
       const res = await apiFetch(institutionInvitationsApi, "HR", {
         method: "POST",
@@ -249,48 +218,70 @@ export default function TeamManagementPage() {
       });
       if (!isApiSuccess(res)) throw new Error((res as { error?: string } | null)?.error ?? "no response");
       const inviteUrl = res.inviteUrl || res.data?.inviteUrl;
-      setFeedback({
-        type: "success",
+      const msg = {
+        type: "success" as const,
         text: targetEmail
           ? translate("institution.hr.inviteEmailSent", "Invitation sent!")
           : translate(
               "institution.hr.inviteLinkCopied",
               "Invitation link copied.",
             ),
-      });
+      };
+      setFeedback(msg);
+      setInviteModalFeedback(msg);
       if (!targetEmail && inviteUrl) {
         await navigator.clipboard.writeText(inviteUrl).catch(() => {});
       }
-    } catch {
-      setFeedback({
-        type: "error",
-        text: translate(
+    } catch (err) {
+      const detail = err instanceof Error && err.message && err.message !== "no response" ? ` (${err.message})` : "";
+      const msg = {
+        type: "error" as const,
+        text: `${translate(
           "institution.hr.inviteFailed",
           "Failed to create invite link.",
-        ),
-      });
+        )}${detail}`,
+      };
+      setFeedback(msg);
+      setInviteModalFeedback(msg);
     }
   };
 
   // Canonical invite: GET existing first, only POST if none exists.
   // This ensures HR "copy link/code" always matches Settings.
   const getOrCreateCanonicalInvite = async (): Promise<{ token?: string; inviteUrl?: string } | null> => {
+    // List no longer returns plaintext tokens. Prefer create (returns once); if an
+    // invite id already exists, regenerate to obtain a one-time plaintext URL.
     try {
       const existing = await apiFetch(institutionInvitationsApi, "HR", {
         method: "GET",
       });
-      if (Array.isArray(existing) && existing.length > 0) {
-        const first = existing[0] as any;
-        const token = String(first.token || "");
-        return {
-          token,
-          inviteUrl: first.inviteUrl || `https://aptely.com/join/${token}`,
-        };
+      const rows = Array.isArray(existing)
+        ? existing
+        : Array.isArray((existing as any)?.data)
+          ? (existing as any).data
+          : [];
+      if (rows.length > 0) {
+        const first = rows[0] as { id?: string; token?: string; inviteUrl?: string };
+        if (first.token) {
+          return {
+            token: String(first.token),
+            inviteUrl: first.inviteUrl || `${window.location.origin}/join/${first.token}`,
+          };
+        }
+        if (first.id) {
+          const regenerated = await apiFetch(institutionInviteRegenerateApi(first.id), "HR", {
+            method: "PATCH",
+          });
+          const payload = (regenerated as any)?.data ?? regenerated;
+          return {
+            token: payload?.token,
+            inviteUrl: payload?.inviteUrl,
+          };
+        }
       }
     } catch {
       /* fall through to POST */
     }
-    // No existing invite — create one
     try {
       const created = await apiFetch(institutionInvitationsApi, "HR", {
         method: "POST",
@@ -307,53 +298,67 @@ export default function TeamManagementPage() {
   };
 
   const handleCopyInviteLink = async () => {
+    setInviteModalFeedback(null);
     try {
       const res = await getOrCreateCanonicalInvite();
       const inviteUrl = res?.inviteUrl;
       if (inviteUrl) {
         await navigator.clipboard.writeText(inviteUrl);
-        setFeedback({
-          type: "success",
+        const msg = {
+          type: "success" as const,
           text: translate(
             "institution.hr.inviteLinkCopied",
             "Invitation link copied.",
           ),
-        });
+        };
+        setFeedback(msg);
+        setInviteModalFeedback(msg);
+        return;
       }
     } catch {
-      setFeedback({
-        type: "error",
-        text: translate(
-          "institution.hr.inviteLinkCopyFailed",
-          "Unable to copy invitation link.",
-        ),
-      });
+      /* handled below */
     }
+    const errMsg = {
+      type: "error" as const,
+      text: translate(
+        "institution.hr.inviteLinkCopyFailed",
+        "Unable to copy invitation link.",
+      ),
+    };
+    setFeedback(errMsg);
+    setInviteModalFeedback(errMsg);
   };
 
   const handleCopyInviteCode = async () => {
+    setInviteModalFeedback(null);
     try {
       const res = await getOrCreateCanonicalInvite();
       const code = res?.token;
       if (code) {
         await navigator.clipboard.writeText(code);
-        setFeedback({
-          type: "success",
+        const msg = {
+          type: "success" as const,
           text: translate(
             "institution.hr.inviteCodeCopied",
             "Code d'invitation copié.",
           ),
-        });
+        };
+        setFeedback(msg);
+        setInviteModalFeedback(msg);
+        return;
       }
     } catch {
-      setFeedback({
-        type: "error",
-        text: translate(
-          "institution.hr.inviteCodeCopyFailed",
-          "Unable to copy invitation code.",
-        ),
-      });
+      /* handled below */
     }
+    const errMsg = {
+      type: "error" as const,
+      text: translate(
+        "institution.hr.inviteCodeCopyFailed",
+        "Unable to copy invitation code.",
+      ),
+    };
+    setFeedback(errMsg);
+    setInviteModalFeedback(errMsg);
   };
 
   const handleCopyEmail = async (email: string) => {
@@ -523,21 +528,10 @@ export default function TeamManagementPage() {
 
   const handleAssignRole = async () => {
     if (!roleTarget) return;
-    if (selectedRoleSpec === "CUSTOM" && !selectedCustomRoleId) {
-      setFeedback({
-        type: "error",
-        text: translate(
-          "team.role.pickCustomError",
-          "Sélectionnez un rôle personnalisé.",
-        ),
-      });
-      return;
-    }
     setAssigningRole(true);
     const ok = await updateMemberRoleSpecialization(
       roleTarget.userId,
       selectedRoleSpec,
-      selectedRoleSpec === "CUSTOM" ? selectedCustomRoleId : undefined,
     );
     if (!ok) {
       setFeedback({
@@ -554,10 +548,6 @@ export default function TeamManagementPage() {
         ? "SUSPENDED"
         : selectedRoleSpec === "ADMIN" ? "ADMIN" : "ACTIVE"
     ) as HRMember["membershipStatus"];
-    const customLabel =
-      selectedRoleSpec === "CUSTOM"
-        ? (customRoles.find((c) => c.id === selectedCustomRoleId)?.name ?? null)
-        : null;
     setMembers((prev) =>
       prev.map((m) =>
         m.userId === roleTarget.userId
@@ -565,9 +555,8 @@ export default function TeamManagementPage() {
               ...m,
               membershipStatus: newStatus,
               roleSpecialization: selectedRoleSpec,
-              customRoleId:
-                selectedRoleSpec === "CUSTOM" ? selectedCustomRoleId : null,
-              roleCustomLabel: customLabel,
+              customRoleId: null,
+              roleCustomLabel: null,
             }
           : m,
       ),
@@ -592,6 +581,7 @@ export default function TeamManagementPage() {
       return;
     }
 
+    setInviteModalFeedback(null);
     setIsInviteModalOpen(true);
     setInviteEmail("");
   };
@@ -616,14 +606,12 @@ export default function TeamManagementPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        const [m, inst, jpRes, custom] = await Promise.all([
+        const [m, inst, jpRes] = await Promise.all([
           getHRMembers(),
           getInstitutionSettings(),
           apiFetch(API.jobPositions, "HR", { method: "GET" }).catch(() => []),
-          getCustomRoles().catch(() => [] as CustomRole[]),
         ]);
         if (Array.isArray(jpRes)) setJobPositions(jpRes);
-        setCustomRoles(custom);
 
         // If institution name is "Unknown", user is PENDING approval
         if (inst.name === "Unknown") {
@@ -960,12 +948,10 @@ export default function TeamManagementPage() {
                             onClick={() => {
                               setRoleTarget(m);
                               setSelectedRoleSpec(
-                                m.roleSpecialization &&
-                                  m.roleSpecialization !== "OWNER"
-                                  ? m.roleSpecialization
-                                  : "MEMBER",
+                                m.roleSpecialization === "ADMIN"
+                                  ? "ADMIN"
+                                  : "HR_LEAD",
                               );
-                              setSelectedCustomRoleId(m.customRoleId || "");
                               setMenuUserId(null);
                             }}
                             className="w-full px-3 py-2 text-left text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] rounded-lg inline-flex items-center gap-2"
@@ -1237,36 +1223,8 @@ export default function TeamManagementPage() {
                     )}
                   </option>
                 ))}
-                {canAssignCustom && (
-                  <option value="CUSTOM">
-                    {translate(
-                      "team.role.customGroup",
-                      "— Rôle personnalisé —",
-                    )}
-                  </option>
-                )}
               </Select>
             </FormField>
-
-            {selectedRoleSpec === "CUSTOM" && (
-              <FormField
-                label={translate("team.role.customLabel", "Rôle personnalisé")}
-              >
-                <Select
-                  value={selectedCustomRoleId}
-                  onChange={(e) => setSelectedCustomRoleId(e.target.value)}
-                >
-                  <option value="">
-                    {translate("team.role.pickCustom", "— Sélectionner —")}
-                  </option>
-                  {assignableCustomRoles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            )}
           </div>
         </Modal>
       )}
@@ -1329,44 +1287,30 @@ export default function TeamManagementPage() {
           }
         >
           <div className="space-y-4">
+            {inviteModalFeedback && (
+              <div
+                role="alert"
+                className={`rounded-xl p-3 text-sm font-semibold ${
+                  inviteModalFeedback.type === "success"
+                    ? "bg-emerald-400/10 text-emerald-400 border border-emerald-400/20"
+                    : "bg-red-400/10 text-red-400 border border-red-400/20"
+                }`}
+              >
+                {inviteModalFeedback.text}
+              </div>
+            )}
             <FormField label={translate("institution.hr.inviteRole", "Rôle")}>
               <Select
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
               >
-                <option value="MEMBER">
-                  {translate(
-                    "institution.hr.role.member",
-                    "Employé (accès de base)",
-                  )}
+                <option value="HR_LEAD">
+                  {translate("institution.hr.role.hr", "RH")}
                 </option>
                 {/* Only roles strictly below the inviter's rank (the backend enforces it). */}
-                {assignableRoles.includes("RECRUITER") && (
-                  <option value="RECRUITER">
-                    {translate("institution.hr.role.recruiter", "Recruteur")}
-                  </option>
-                )}
-                {assignableRoles.includes("HIRING_MANAGER") && (
-                  <option value="HIRING_MANAGER">
-                    {translate(
-                      "institution.hr.role.hiringManager",
-                      "Hiring Manager",
-                    )}
-                  </option>
-                )}
-                {assignableRoles.includes("STANDARD_HR") && (
-                  <option value="STANDARD_HR">
-                    {translate("institution.hr.role.standardHr", "RH Standard")}
-                  </option>
-                )}
-                {assignableRoles.includes("HR_LEAD") && (
-                  <option value="HR_LEAD">
-                    {translate("institution.hr.role.hrLead", "Responsable RH")}
-                  </option>
-                )}
                 {assignableRoles.includes("ADMIN") && (
                   <option value="ADMIN">
-                    {translate("institution.hr.role.admin", "Administrateur")}
+                    {translate("institution.hr.role.owner", "Owner")}
                   </option>
                 )}
               </Select>

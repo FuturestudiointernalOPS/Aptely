@@ -225,8 +225,9 @@ export const getHrTurnover = asyncHandler(
       (e) => e.employment_status === "TERMINATED" && new Date(e.updated_at) >= yearAgo
     ).length;
 
-    const avgHeadcount = rows.filter((e) => e.employment_status !== "TERMINATED").length || 1;
-    const turnoverRate = Number(((terminatedLast12 / avgHeadcount) * 100).toFixed(1));
+    const activeHeadcount = rows.filter((e) => e.employment_status !== "TERMINATED").length;
+    const divisor = activeHeadcount || 1;
+    const turnoverRate = Number(((terminatedLast12 / divisor) * 100).toFixed(1));
 
     // Monthly terminations last 12 months
     const now = new Date();
@@ -245,7 +246,7 @@ export const getHrTurnover = asyncHandler(
     res.status(200).json({
       data: {
         terminatedLast12Months: terminatedLast12,
-        currentHeadcount: avgHeadcount,
+        currentHeadcount: activeHeadcount,
         turnoverRatePct: turnoverRate,
         monthlyTerminations,
       },

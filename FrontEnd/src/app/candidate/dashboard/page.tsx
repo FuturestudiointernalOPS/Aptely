@@ -9,7 +9,7 @@ import {
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
 import { useWorkspace } from "@/lib/workspace";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { getClientLocale, t, type Locale } from "@/lib/i18n";
 import { ROUTES, createAuthRedirect, candidateReflectionPath, individualsMyApplicationsApi, vaultMyScoreApi } from "@/lib/routes";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -84,11 +84,13 @@ export default function IndividualDashboardPage() {
         apiFetch(individualsMyApplicationsApi, "HR", { method: "GET", cache: "no-store" }),
         apiFetch(vaultMyScoreApi, "HR", { method: "GET", cache: "no-store" }),
       ]);
-      const rows: ApplicationItem[] = Array.isArray(appRes?.data) ? appRes.data : Array.isArray(appRes) ? appRes : [];
+      const rows: ApplicationItem[] = isApiSuccess(appRes)
+        ? (Array.isArray(appRes?.data) ? appRes.data : Array.isArray(appRes) ? appRes : [])
+        : [];
       // Sort: newest updated_at first
       rows.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
       setApplications(rows);
-      if (scoreRes?.score !== undefined) setVaultScore(scoreRes as VaultScore);
+      if (isApiSuccess(scoreRes) && scoreRes?.score !== undefined) setVaultScore(scoreRes as VaultScore);
       setFetching(false);
     };
     void load();
@@ -322,18 +324,33 @@ function AppCard({ app, locale }: { app: ApplicationItem; locale: Locale }) {
                 </span>
                 {app.matching_score != null && (
                   <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent)]">
-                    {Math.round(app.matching_score > 1 ? app.matching_score : app.matching_score * 100)}% match
+                    {Math.round(app.matching_score > 1 ? app.matching_score : app.matching_score * 100)}{t(locale, "individual.dashboard.match", " % de compatibilité")}
                   </span>
                 )}
               </div>
             </div>
-            <StatusBadge status={app.status} locale={locale} />
+            {app.status === "VALIDATED" && app.interview_status === "COMPLETED" ? (
+              <span className="text-[11px] font-semibold uppercase tracking-wide px-2.5 py-0.5 rounded-full flex-shrink-0 bg-emerald-400/10 text-emerald-400 border border-emerald-400/30">
+                {t(locale, "individual.dashboard.interviewCompleted", "Entretien terminé")}
+              </span>
+            ) : (
+              <StatusBadge status={app.status} locale={locale} />
+            )}
           </div>
         </div>
       </div>
 
       {/* Next step hint */}
       {(() => {
+        if (app.interview_status === "COMPLETED") {
+          return (
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 bg-emerald-400/5 border border-emerald-400/20 px-2.5 py-1.5 rounded-lg">
+              <Clock className="w-3 h-3 flex-shrink-0" />
+              {t(locale, "individual.dashboard.interviewCompleted", "Entretien terminé")}
+              <ChevronRight className="w-3 h-3 ml-auto" />
+            </div>
+          );
+        }
         if (app.interview_scheduled_at) {
           const d = new Date(app.interview_scheduled_at);
           const daysUntil = Math.ceil((d.getTime() - now) / 86400000);

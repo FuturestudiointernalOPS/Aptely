@@ -32,7 +32,12 @@ function getEncKey(): Buffer | null {
 
 function encryptSecret(plain: string): string {
   const key = getEncKey();
-  if (!key) return plain; // no key configured — store plain (backward compat)
+  if (!key) {
+    if (env.NODE_ENV === "production") {
+      throw new Error("WEBHOOK_SECRET_KEY is required in production to encrypt webhook secrets");
+    }
+    return plain; // dev/test only — store plain when key unset
+  }
 
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);

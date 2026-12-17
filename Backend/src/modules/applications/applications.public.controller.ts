@@ -6,7 +6,9 @@ import { asyncHandler } from "@/utils/helpers";
 import { uploadFile, STORAGE_BUCKETS, buildStoragePath } from "@/services/storage.service";
 import { createNotification, NOTIF_LINKS, NOTIF_TITLES } from "@/modules/notifications/notifications.service";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
-import { deriveRoleFieldsFromFullForm } from "@/modules/roles/role-form.mapper";
+import { deriveRoleFieldsFromFullForm, isRoleOpenForApplications } from "@/modules/roles/role-form.mapper";
+import { sendApplicationReceivedEmail } from "@/services/email.service";
+import { env } from "@/config/env";
 
 /**
  * Get public role details by share link slug.
@@ -129,7 +131,7 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
   // Try exact match first
   let { data: role, error: roleError } = await supabaseAdmin
     .from("roles")
-    .select("id, status, institution_id, share_link")
+    .select("id, status, institution_id, share_link, end_date")
     .eq("share_link", shareLinkDecoded)
     .maybeSingle();
 
@@ -138,7 +140,7 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     console.log("[applyPublic] exact match failed for:", shareLinkDecoded);
     const ilikeRes = await supabaseAdmin
       .from("roles")
-      .select("id, status, institution_id, share_link")
+      .select("id, status, institution_id, share_link, end_date")
       .ilike("share_link", `%${shareLinkDecoded}%`)
       .maybeSingle();
     role = ilikeRes.data;
@@ -162,6 +164,10 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     throw new AppError(422, "This role is not open for applications");
   }
 
+  if (!isRoleOpenForApplications(role.status, (role as { end_date?: string | null }).end_date)) {
+    throw new AppError(410, "This role is no longer open for applications");
+  }
+
   // 2. Prevent duplicate application for same candidate + role
   const { data: existingApp } = await supabaseAdmin
     .from("applications")
@@ -175,7 +181,8 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
   }
 
   // 4. Upload Documents if provided
-  let cvUrl = null;
+  let cvUrl: string | null = null;
+  let cvPath: string | null = null;
   const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
   
   const uploadDoc = async (file: Express.Multer.File, prefix: string) => {
@@ -194,10 +201,12 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
   if (files && files.cv && files.cv.length > 0) {
     const res = await uploadDoc(files.cv[0], 'cv');
     cvUrl = res.url;
+    cvPath = res.path;
     uploadedDocs.push({ file_type: "CV", file_name: res.name, storage_path: res.path });
   } else if (req.file) { // Fallback for old single-file uploads
     const res = await uploadDoc(req.file, 'cv');
     cvUrl = res.url;
+    cvPath = res.path;
     uploadedDocs.push({ file_type: "CV", file_name: res.name, storage_path: res.path });
   }
 
@@ -219,13 +228,11 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     }
   }
 
-  let finalDnaSnapshot: any = parsedDna;
-
   const { data: currentDna } = await supabaseAdmin
     .from("talent_dna")
     .select("*")
     .eq("candidate_id", candidateId)
-    .single();
+    .maybeSingle();
 
   const currentIdentity = (currentDna?.talent_identity as any) || {};
   const newIdentity = {
@@ -235,37 +242,92 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     links: {
       ...(currentIdentity.links || {}),
       cv: cvUrl || currentIdentity?.links?.cv,
+      ...(cvPath || currentIdentity?.links?.cv_path ? { cv_path: cvPath || currentIdentity?.links?.cv_path } : {}),
       ...(submittedLinkedin ? { linkedin: submittedLinkedin } : {}),
     },
   };
 
-  const updatePayload = {
+  // Map public-form keys (`foundation`, `experience`, `skills`, `evidence`, `work_style`, `motivation`)
+  // onto the actual `talent_dna` columns (`talent_snapshot`, `talent_experience`, `talent_skills`,
+  // `talent_evidence`, `talent_scenario`, `talent_style`, `talent_motivation`).
+  const rawSnapshot = parsedDna.talent_snapshot ?? parsedDna.foundation;
+  const normalizedSnapshot = rawSnapshot
+    ? {
+        ...rawSnapshot,
+        ...(rawSnapshot.yearsExp === undefined && rawSnapshot.yearsExperience !== undefined
+          ? { yearsExp: rawSnapshot.yearsExperience }
+          : {}),
+      }
+    : undefined;
+  const normalizedExperience = parsedDna.talent_experience ?? parsedDna.experience;
+  const normalizedSkills = parsedDna.talent_skills ?? parsedDna.skills;
+  const normalizedEvidence = parsedDna.talent_evidence ?? parsedDna.evidence;
+  const normalizedScenario = parsedDna.talent_scenario;
+  const normalizedStyle = parsedDna.talent_style ?? parsedDna.work_style;
+  const normalizedMotivation = parsedDna.talent_motivation ?? parsedDna.motivation;
+
+  const updatePayload: Record<string, unknown> = {
     candidate_id: candidateId,
-    ...(currentDna || {}),
-    ...parsedDna,
-    talent_identity: newIdentity
+    talent_identity: newIdentity,
+    ...(normalizedSnapshot !== undefined
+      ? { talent_snapshot: normalizedSnapshot }
+      : currentDna?.talent_snapshot !== undefined
+        ? { talent_snapshot: currentDna.talent_snapshot }
+        : {}),
+    ...(normalizedExperience !== undefined
+      ? { talent_experience: normalizedExperience }
+      : currentDna?.talent_experience !== undefined
+        ? { talent_experience: currentDna.talent_experience }
+        : {}),
+    ...(normalizedSkills !== undefined
+      ? { talent_skills: normalizedSkills }
+      : currentDna?.talent_skills !== undefined
+        ? { talent_skills: currentDna.talent_skills }
+        : {}),
+    ...(normalizedEvidence !== undefined
+      ? { talent_evidence: normalizedEvidence }
+      : currentDna?.talent_evidence !== undefined
+        ? { talent_evidence: currentDna.talent_evidence }
+        : {}),
+    ...(normalizedScenario !== undefined
+      ? { talent_scenario: normalizedScenario }
+      : currentDna?.talent_scenario !== undefined
+        ? { talent_scenario: currentDna.talent_scenario }
+        : {}),
+    ...(normalizedStyle !== undefined
+      ? { talent_style: normalizedStyle }
+      : currentDna?.talent_style !== undefined
+        ? { talent_style: currentDna.talent_style }
+        : {}),
+    ...(normalizedMotivation !== undefined
+      ? { talent_motivation: normalizedMotivation }
+      : currentDna?.talent_motivation !== undefined
+        ? { talent_motivation: currentDna.talent_motivation }
+        : {}),
   };
 
-  const { error: dnaUpsertError } = await supabaseAdmin
+  const { data: updatedDna, error: dnaUpsertError } = await supabaseAdmin
     .from("talent_dna")
-    .upsert(updatePayload, { onConflict: "candidate_id" });
+    .upsert(updatePayload, { onConflict: "candidate_id" })
+    .select("*")
+    .maybeSingle();
 
   if (dnaUpsertError) {
     console.warn(`[apply] talent_dna upsert failed for ${candidateId}: ${dnaUpsertError.message}`);
   }
 
-  const { data: updatedDna } = await supabaseAdmin
-    .from("talent_dna")
-    .select("*")
-    .eq("candidate_id", candidateId)
-    .single();
-
-  finalDnaSnapshot = updatedDna || updatePayload;
+  // Keep both canonical talent_* sections (matching/evaluate/candidate drawer)
+  // and public-form aliases (`foundation`, `work_style`, etc. for modal/panel) in dna_snapshot.
+  const finalDnaSnapshot: Record<string, unknown> = {
+    ...parsedDna,
+    ...(updatedDna || updatePayload),
+    talent_identity: newIdentity,
+  };
 
   // 6. Create Application record
   const insertPayload: any = {
     role_id: role.id,
-    status: "PENDING",
+    status: "ANALYSING",
     dna_snapshot: finalDnaSnapshot,
   };
   
@@ -304,47 +366,73 @@ export const applyPublic = asyncHandler(async (req: AuthenticatedRequest, res: R
     }
   }
 
-  // 6.6 Notify institution HR members about new application
-  if (role.institution_id) {
-    // roles has no title column: the title lives in role_dna.full_form_json.
-    const { data: roleDnaRow } = await supabaseAdmin
-      .from("role_dna")
-      .select("full_form_json")
-      .eq("role_id", role.id)
-      .maybeSingle();
-    const roleTitle = deriveRoleFieldsFromFullForm(
-      (roleDnaRow?.full_form_json ?? {}) as Record<string, unknown>
-    ).title;
-    // Notify every active member of the enterprise, admins included.
-    const { data: members } = await supabaseAdmin
-      .from("institution_members")
-      .select("user_id")
-      .eq("institution_id", role.institution_id)
-      .in("status", ["OWNER", "ADMIN", "ACTIVE"]);
-
-    if (members && members.length > 0) {
-      for (const member of members) {
-        void createNotification({
-          userId: member.user_id as string,
-          institutionId: role.institution_id,
-          type: "APPLICATION_RECEIVED",
-          title: NOTIF_TITLES.APPLICATION_RECEIVED,
-          body: `${fullName} applied for ${roleTitle}`,
-          link: `${NOTIF_LINKS.companyApplications}/${appData.id}`,
-        }).catch((err: any) => console.warn("[apply] notification failed:", err?.message));
-      }
-    }
-  }
-
   res.status(202).json({
     message: "Application accepted and pending HR review or AI evaluation",
     applicationId: appData.id,
-    status: "PENDING",
+    status: "ANALYSING",
     poll: {
       endpoint: `/applications/public/status/${appData.id}`,
       intervalMs: 5000,
     },
   });
+
+  // Notify candidate + institution HR (fire-and-forget)
+  void (async () => {
+    try {
+      const { data: roleDnaRow } = await supabaseAdmin
+        .from("role_dna")
+        .select("full_form_json")
+        .eq("role_id", role.id)
+        .maybeSingle();
+      const roleTitle = deriveRoleFieldsFromFullForm(
+        (roleDnaRow?.full_form_json ?? {}) as Record<string, unknown>
+      ).title;
+
+      let institutionName = "the company";
+      if (role.institution_id) {
+        const { data: institution } = await supabaseAdmin
+          .from("institutions")
+          .select("name")
+          .eq("id", role.institution_id)
+          .maybeSingle();
+        if (institution?.name) institutionName = institution.name as string;
+      }
+
+      const locale = (req.headers["x-locale"] === "en" ? "en" : "fr") as "fr" | "en";
+      await sendApplicationReceivedEmail({
+        candidateEmail: contactEmail,
+        candidateName: fullName,
+        roleName: roleTitle,
+        institutionName,
+        locale,
+        dashboardUrl: `${env.FRONTEND_URL}/${locale}/candidate/dashboard`,
+      });
+
+      if (!role.institution_id) return;
+      const { data: members } = await supabaseAdmin
+        .from("institution_members")
+        .select("user_id")
+        .eq("institution_id", role.institution_id)
+        .in("status", ["OWNER", "ADMIN", "ACTIVE"]);
+
+      if (members && members.length > 0) {
+        await Promise.allSettled(
+          members.map((member) =>
+            createNotification({
+              userId: member.user_id as string,
+              institutionId: role.institution_id,
+              type: "APPLICATION_RECEIVED",
+              title: NOTIF_TITLES.APPLICATION_RECEIVED,
+              body: `${fullName} applied for ${roleTitle}`,
+              link: `${NOTIF_LINKS.companyApplications}/${appData.id}`,
+            })
+          )
+        );
+      }
+    } catch (err: any) {
+      console.warn("[apply] notification fanout failed:", err?.message);
+    }
+  })();
 
   // Auto-launch AI matching in background (fire-and-forget)
   const { runMatching } = await import("@/modules/matching/matching.service");

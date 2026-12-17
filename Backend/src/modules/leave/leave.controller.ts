@@ -1,6 +1,7 @@
 import { Response } from "express";
 import { supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
+import { checkPermission } from "@/middleware/permissions.middleware";
 import { asyncHandler } from "@/utils/helpers";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 import type {
@@ -180,10 +181,16 @@ export const cancelLeaveRequest = asyncHandler(
 
 export const getLeaveBalance = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const institutionId = req.workspace?.institutionId ?? req.user!.institutionId;
+    const user = req.user!;
+    const institutionId = req.workspace?.institutionId ?? user.institutionId;
     if (!institutionId) throw new AppError(403, "Not linked to an institution");
 
     const { userId } = req.params;
+    // Self or employees.view — prevent horizontal IDOR within the workspace.
+    if (userId !== user.id) {
+      const allowed = await checkPermission(user.id, institutionId, "employees.view");
+      if (!allowed) throw new AppError(403, "Permission denied: employees.view");
+    }
     const currentYear = new Date().getFullYear();
 
     const [policiesResult, requestsResult] = await Promise.all([

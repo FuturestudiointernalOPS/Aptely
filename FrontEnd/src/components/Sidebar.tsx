@@ -64,6 +64,7 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
     const { theme, setTheme } = useTheme();
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_WIDTH);
     const [isMobile, setIsMobile] = useState(false);
+    const [loggingOut, setLoggingOut] = useState(false);
     // On mobile the drawer is full-width with labels — never the 64px collapsed rail.
     const isCollapsed = isMobile ? false : isCollapsedProp;
     const membershipStatus = useMemo<"OWNER" | "ADMIN" | "ACTIVE" | "PENDING" | "SUSPENDED" | null>(() => {
@@ -85,18 +86,15 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
         const label = active.membership.role_custom_label;
         if (label) return label;  // custom label set for ANY role (incl. OWNER)
         const map: Record<string, string> = {
-            OWNER: translate("perm.role.owner", "Propriétaire"),
-            ADMIN: translate("perm.role.admin", "Administrateur"),
-            HR_LEAD: translate("perm.role.hrLead", "Responsable RH"),
-            STANDARD_HR: translate("perm.role.standardHr", "RH"),
-            HIRING_MANAGER: translate("perm.role.hiringManager", "Manager recruteur"),
-            RECRUITER: translate("perm.role.recruiter", "Recruteur"),
-            MEMBER: translate("perm.role.member", "Membre"),
+            // Only two company roles are exposed: Owner (OWNER + ADMIN) and HR.
+            OWNER: translate("perm.role.owner", "Owner"),
+            ADMIN: translate("perm.role.owner", "Owner"),
+            HR_LEAD: translate("perm.role.hr", "RH"),
         };
         if (rs && map[rs]) return map[rs];
         if (active.membership.status === "OWNER") return map.OWNER;
         if (active.membership.status === "ADMIN") return map.ADMIN;
-        return map.MEMBER;
+        return map.HR_LEAD;
     }, [active, translate, roleResolved]);
 
     const [mounted, setMounted] = useState(false);
@@ -161,23 +159,18 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
             wsRole ??
             (wsStatus === "OWNER" ? "OWNER" :
              wsStatus === "ADMIN" ? "ADMIN" :
-             "MEMBER");
+             "");
 
-        // Role groups
-        const FULL_HR    = ["OWNER", "ADMIN", "HR_LEAD", "STANDARD_HR"];
-        const HR_FAMILY  = [...FULL_HR, "RECRUITER", "HIRING_MANAGER"];
-        const ADMIN_ONLY = ["OWNER", "ADMIN", "HR_LEAD"];
+        // Only two company roles exist (Owner = OWNER + ADMIN, and HR), so one group covers them.
+        const FULL_HR    = ["OWNER", "ADMIN", "HR_LEAD"];
+        const HR_FAMILY  = FULL_HR;
+        const ADMIN_ONLY = FULL_HR;
 
-        // CUSTOM roles aren't in any group → gate their nav by permission instead.
-        const isCustom = effectiveRole === "CUSTOM";
         const can = (roles: string[]) => roles.includes(effectiveRole);
-        // Built-in roles use group membership; CUSTOM roles use their permission set.
-        const canItem = (roles: string[], perm: Parameters<typeof hasPermission>[0]) =>
-            isCustom ? hasPermission(perm) : roles.includes(effectiveRole);
+        const canItem = (roles: string[], _perm: Parameters<typeof hasPermission>[0]) =>
+            roles.includes(effectiveRole);
         // Fiches: nav = qui peut *voir* la liste. Création/édition restent gated par roles.create/update en page.
-        const canRolesNav = isCustom
-            ? (hasPermission("roles.create") || hasPermission("roles.update") || hasPermission("applications.view"))
-            : can(HR_FAMILY);
+        const canRolesNav = can(HR_FAMILY);
         // Offres: permission réelle (pas seulement le groupe FULL_HR) — RECRUITER a offers.manage en DEFAULT_PERMISSIONS.
         const canOffersNav = hasPermission("offers.manage");
 
@@ -189,20 +182,21 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
             // "Interviewer" removed from sidebar — merged into Entretiens page (tabs: Mes entretiens / Tous)
             // "Décisions" kanban removed — redondant avec le pipeline rôle (recommend/decide/ratify déjà accessible via ?app=)
             ...(canOffersNav ? [{ name: translate("nav.offers", "Offres"), href: localizePath(ROUTES.company.recruitment.offers, currentLocale), baseHref: ROUTES.company.recruitment.offers, icon: Gift }] : []),
+            ...(canItem(HR_FAMILY, "onboarding.manage") || hasPermission("onboarding.manage") ? [{ name: translate("nav.onboarding", "Onboarding"), href: localizePath(ROUTES.company.recruitment.onboarding, currentLocale), baseHref: ROUTES.company.recruitment.onboarding, icon: ClipboardList }] : []),
         ];
 
         // ─── Module visibility gates (Phase 4) ───────────────────────────────────
-        // Built-in roles: group membership. CUSTOM: explicit permission.
-        const showEmployees = isCustom ? hasPermission("employees.view") : can(FULL_HR);
-        const showPayroll   = isCustom ? hasPermission("payroll.view") : can(FULL_HR);
-        const showGoals     = isCustom ? hasPermission("goals.view") : can(HR_FAMILY);
-        const showRetention = isCustom ? hasPermission("retention.view") : can(FULL_HR);
+        const showEmployees = can(FULL_HR);
+        const showPayroll   = can(FULL_HR);
+        const showGoals     = can(HR_FAMILY);
+        const showRetention = can(FULL_HR);
 
         const adminItems: NavItem[] = [
-            ...((isCustom ? hasPermission("members.view") : can(ADMIN_ONLY))
+            ...(can(ADMIN_ONLY)
                 ? [{ name: translate("nav.team", "Équipe"), href: localizePath(ROUTES.company.settings.hr, currentLocale), baseHref: ROUTES.company.settings.hr, icon: Users }]
                 : []),
-            ...((isCustom ? hasPermission("members.roles") : can(ADMIN_ONLY))
+            // Role permissions are configured by the Owner only.
+            ...(can(["OWNER", "ADMIN"])
                 ? [{ name: translate("nav.permissions", "Permissions"), href: localizePath(ROUTES.company.settings.permissions, currentLocale), baseHref: ROUTES.company.settings.permissions, icon: Shield }]
                 : []),
             { name: translate("nav.settings", "Paramètres"), href: localizePath(ROUTES.company.settings.settings, currentLocale), baseHref: ROUTES.company.settings.settings, icon: Settings },
@@ -230,21 +224,20 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
                     { name: translate("nav.calendar", "Mon agenda"), href: localizePath(ROUTES.company.calendar, currentLocale), baseHref: ROUTES.company.calendar, icon: CalendarDays },
                 ],
             },
-            // ─── EMPLOYÉS ─── FULL_HR (OWNER/ADMIN/HR_LEAD/STANDARD_HR) ──────────
-            // Fiches employés + gestion des congés. Exclut RECRUITER + HIRING_MANAGER
-            // car ils n'ont pas accès aux données RH internes (salaires, contrats, etc.).
+            // ─── EMPLOYÉS ─── Owner + RH ─────────────────────────────────────────
+            // Fiches employés + gestion des congés.
             ...(showEmployees ? [{
                 // alwaysShow: permission already gated — institution_modules often still inactive on demo.
                 alwaysShow: true,
                 sectionKey: "hr" as ModuleKey,
                 label: translate("nav.module.employees", "Employés"),
                 items: [
-                    { name: translate("nav.employees", "Équipe"), href: localizePath(ROUTES.company.hr.root, currentLocale), baseHref: ROUTES.company.hr.root, icon: Users },
+                    { name: translate("nav.employees", "Collaborateurs"), href: localizePath(ROUTES.company.hr.root, currentLocale), baseHref: ROUTES.company.hr.root, icon: Users },
                     { name: translate("nav.leave", "Congés"), href: localizePath(ROUTES.company.hr.leave, currentLocale), baseHref: ROUTES.company.hr.leave, icon: CalendarRange },
                 ],
             }] : []),
             // ─── PERFORMANCE & CROISSANCE ─── HR_FAMILY + goals.view ────────────
-            // Goals/OKRs ouverts à HR_FAMILY (inclut HIRING_MANAGER) car les managers
+            // Goals/OKRs ouverts à Owner + RH car les managers
             // co-pilotent les objectifs de leurs équipes directement dans ce module.
             ...(showGoals ? [{
                 alwaysShow: true,
@@ -267,7 +260,7 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
             }] : []),
             // ─── PAIE ─── FULL_HR + payroll.view ────────────────────────────────
             // Périodes de paie, entrées, workflow de paiement.
-            // RECRUITER et HIRING_MANAGER exclus — données salariales confidentielles.
+            // Données salariales confidentielles : Owner + RH uniquement.
             ...(showPayroll ? [{
                 alwaysShow: true,
                 sectionKey: "payroll" as ModuleKey,
@@ -408,7 +401,7 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
                 {!isPersonal && companySections.map((section, sIdx) => {
                     const wsRole2 = active.kind === "institution" ? active.membership.role_specialization : null;
                     const wsStatus2 = active.kind === "institution" ? active.membership.status : null;
-                    const effRole2 = wsRole2 ?? (wsStatus2 === "OWNER" ? "OWNER" : wsStatus2 === "ADMIN" ? "ADMIN" : "MEMBER");
+                    const effRole2 = wsRole2 ?? (wsStatus2 === "OWNER" ? "OWNER" : wsStatus2 === "ADMIN" ? "ADMIN" : "");
                     if (section.requiredRoles && !section.requiredRoles.includes(effRole2)) return null;
                     const moduleActive = section.alwaysShow || !section.sectionKey || hasModule(section.sectionKey);
                     return (
@@ -485,7 +478,7 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
                                 membershipStatus === "ADMIN" ? "bg-amber-400/15 text-amber-400" :
                                 "bg-emerald-400/15 text-emerald-400"
                             }`}>
-                                {roleBadge ?? (membershipStatus === "ACTIVE" ? "MEMBER" : membershipStatus)}
+                                {roleBadge ?? (membershipStatus === "ACTIVE" ? "RH" : membershipStatus)}
                             </span>
                         ) : null}
                     </div>
@@ -554,7 +547,12 @@ export default function Sidebar({ isCollapsed: isCollapsedProp, setIsCollapsed, 
                 )}
 
                 <button
-                    onClick={() => { logout(); window.location.replace(ROUTES.login); }}
+                    onClick={async () => {
+                        setLoggingOut(true);
+                        await logout();
+                        window.location.replace(localizePath(ROUTES.login, currentLocale));
+                    }}
+                    disabled={loggingOut}
                     className={`
                         w-full flex items-center gap-2.5 rounded-lg transition-colors duration-150 group
                         text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/[0.06]

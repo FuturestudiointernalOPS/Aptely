@@ -1,14 +1,14 @@
 /**
  * Ensure a replayable demo Super Admin exists for local/QA.
  *
- * Email:    superadmin@aptely.demo
- * Password: AptelyDemo123!  (same as other demo accounts)
+ * Email:    DEMO_SUPERADMIN_EMAIL (default superadmin@aptely.demo)
+ * Password: DEMO_SUPERADMIN_PASSWORD (required — never hardcode in git)
  *
  * Idempotent: creates auth user + profile if missing, upserts super_admins,
  * syncs app_metadata.is_super_admin = true, resets password to the demo one.
  *
  * Usage (from Backend/):
- *   node scripts/ensure-demo-superadmin.cjs
+ *   DEMO_SUPERADMIN_PASSWORD='...' node scripts/ensure-demo-superadmin.cjs
  *
  * Requires Backend/.env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY
  */
@@ -17,14 +17,19 @@ const path = require("path");
 const { createClient } = require("@supabase/supabase-js");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 
-const EMAIL = "superadmin@aptely.demo";
-const PASSWORD = "AptelyDemo123!";
+const EMAIL = process.env.DEMO_SUPERADMIN_EMAIL || "superadmin@aptely.demo";
+const PASSWORD = process.env.DEMO_SUPERADMIN_PASSWORD;
 const FULL_NAME = "Aptely Super Admin";
 
 async function main() {
   const url = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const anonKey = process.env.SUPABASE_ANON_KEY;
+
+  if (!PASSWORD) {
+    console.error("Missing DEMO_SUPERADMIN_PASSWORD (set in env — do not commit demo passwords)");
+    process.exit(1);
+  }
 
   if (!url || !serviceKey || !anonKey) {
     console.error("Missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY in Backend/.env");

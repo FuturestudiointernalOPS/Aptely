@@ -51,6 +51,7 @@ import {
   joinByInvite,
   getMyMemberships,
   setActiveWorkspace,
+  getMyProfile,
   getMyPermissions,
   getMyModules,
   getDepartments,
@@ -96,6 +97,13 @@ router.get("/memberships", authGuard, getMyMemberships);
  * @access  Any authenticated user
  */
 router.patch("/me/active", authGuard, setActiveWorkspace);
+
+/**
+ * @route   GET /institution/me/profile
+ * @desc    UX persona + RBAC snapshot for the active workspace (X-Workspace-Id).
+ * @access  Any authenticated user
+ */
+router.get("/me/profile", authGuard, getMyProfile);
 
 /**
  * @route   GET /institution/me/permissions
@@ -197,9 +205,9 @@ router.patch(
 /**
  * @route   GET /institution/members
  * @desc    Liste les membres actifs de l'institution
- * @access  HR
+ * @access  members.view (aligned — not applications.view via hrGuard)
  */
-router.get("/members", ...hrGuard, getMembers);
+router.get("/members", authGuard, requirePermission("members.view"), getMembers);
 
 /**
  * @route   DELETE /institution/members/:userId
@@ -213,7 +221,7 @@ router.delete("/members/:userId", authGuard, requirePermission("members.remove")
  * @desc    Liste les demandes d'adhésion en attente (OWNER ou ADMIN)
  * @access  HR manager
  */
-router.get("/join-requests", ...hrGuard, getJoinRequests);
+router.get("/join-requests", authGuard, requirePermission("members.invite"), getJoinRequests);
 
 /**
  * @route   PATCH /institution/join-requests/:userId
@@ -303,7 +311,7 @@ router.patch(
 router.get("/invitations/public/:token", getInviteInfo);
 router.post("/invitations/join/:token", authGuard, joinByInvite);
 router.post("/invitations", authGuard, requirePermission("members.invite"), createInviteLink);
-router.get("/invitations", ...hrGuard, getInviteLinks);
+router.get("/invitations", authGuard, requirePermission("members.invite"), getInviteLinks);
 router.delete("/invitations/:id", authGuard, requirePermission("members.invite"), revokeInvite);
 router.patch("/invitations/:id/regenerate", authGuard, requirePermission("members.invite"), regenerateInvite);
 

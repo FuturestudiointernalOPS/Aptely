@@ -63,8 +63,11 @@ export const getInterview = asyncHandler(
 
     const { data, error } = await supabaseAdmin
       .from("interviews")
-      .select("*, interview_participants(*)")
+      .select(
+        "*, interview_participants(*, profiles:user_id(full_name, email)), applications!inner(roles!inner(institution_id))"
+      )
       .eq("id", id)
+      .eq("applications.roles.institution_id", institutionId)
       .single();
 
     if (error || !data) throw new AppError(404, "Interview not found");
@@ -79,13 +82,17 @@ export const getInterview = asyncHandler(
       meetingProvider: data.meeting_provider,
       meetingLink: data.meeting_link,
       meetingLocation: data.meeting_location,
-      interviewers: (data.interview_participants || []).map((p: Record<string, unknown>) => ({
-        userId: p.user_id,
-        fullName: (p as any).profiles?.full_name || null,
-        email: (p as any).profiles?.email || null,
-        role: p.role,
-        weight: p.weight,
-      })),
+      interviewers: (data.interview_participants || []).map((p: Record<string, unknown>) => {
+        const rawProfile = (p as any).profiles;
+        const prof = Array.isArray(rawProfile) ? rawProfile[0] : rawProfile;
+        return {
+          userId: p.user_id,
+          fullName: prof?.full_name || null,
+          email: prof?.email || null,
+          role: p.role,
+          weight: p.weight,
+        };
+      }),
     };
 
     res.status(200).json({ data: mapped });
@@ -410,6 +417,26 @@ export const updateInterviewNotes = asyncHandler(
       institutionId
     );
 
+    res.status(200).json(interview);
+  }
+);
+
+/**
+ * @route   PATCH /interviews/:id/complete
+ * @desc    Mark an interview as COMPLETED
+ * @access  HR
+ */
+export const completeInterview = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    let { id } = req.params;
+    if (Array.isArray(id)) id = id[0];
+    const institutionId = req.user!.institutionId;
+
+    if (!institutionId) {
+      throw new AppError(403, "You are not linked to any institution");
+    }
+
+    const interview = await interviewsService.completeInterview(id, institutionId);
     res.status(200).json(interview);
   }
 );

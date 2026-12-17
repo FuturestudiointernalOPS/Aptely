@@ -36,6 +36,14 @@ export default function ScorecardPanel({ interviewId, interviewerProfiles, onErr
   const [criteria, setCriteria] = useState<CriterionDraft[]>([]);
   const [editingMyScorecard, setEditingMyScorecard] = useState(false);
 
+  const scorecardStatusLabel = useCallback((status: string | undefined) => {
+    if (status === "NONE") return tr("interview.history.filterNone", "Not filled");
+    if (status === "DRAFT") return tr("interview.history.filterDraft", "Draft");
+    if (status === "SUBMITTED") return tr("interview.history.filterSubmitted", "Submitted");
+    if (status === "ARCHIVED") return tr("interviewer.scorecard.archived", "Archived");
+    return status ?? tr("interview.history.filterNone", "Not filled");
+  }, [tr]);
+
   const myScorecard = useMemo(
     () => data?.scorecards.find((card) => card.reviewerId === data.visibility.myReviewerId) ?? null,
     [data]
@@ -249,7 +257,7 @@ export default function ScorecardPanel({ interviewId, interviewerProfiles, onErr
         <div>
           <h2 className="text-[var(--text-primary)] font-bold text-lg">{tr("interview.scorecard.panel.title", "Scorecards by interview")}</h2>
           <p className="text-sm text-[var(--text-muted)]">
-            {tr("interview.scorecard.panel.personalStatus", "Personal status")}: {data.visibility.myScorecardStatus} · {tr("interview.scorecard.panel.othersVisibility", "Others visibility")}: {tr("interview.scorecard.panel.open", "open")}
+            {tr("interview.scorecard.panel.personalStatus", "Personal status")}: {scorecardStatusLabel(data.visibility.myScorecardStatus)} · {tr("interview.scorecard.panel.othersVisibility", "Others visibility")}: {tr("interview.scorecard.panel.open", "open")}
           </p>
           {!data.visibility.canReview && (
             <p className="text-xs text-amber-400 mt-1">
@@ -409,7 +417,7 @@ export default function ScorecardPanel({ interviewId, interviewerProfiles, onErr
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <p className="text-sm font-bold text-[var(--text-primary)]">{card.reviewerName}</p>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-400/10 text-emerald-400 uppercase">
-                    {card.status}
+                    {scorecardStatusLabel(card.status)}
                   </span>
                 </div>
 

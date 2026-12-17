@@ -16,13 +16,23 @@ interface BookingSlotPickerProps {
 
 function formatSlot(iso: string, locale: string): string {
   const date = new Date(iso);
-  return date.toLocaleString(locale, {
+  const tag = locale === "fr" ? "fr-FR" : "en-US";
+  return date.toLocaleString(tag, {
     weekday: "short",
     day: "2-digit",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function localizeBookingStatus(status: string | undefined, tr: (k: string, f: string) => string): string {
+  if (status === "PENDING_CANDIDATE_BOOKING") return tr("interview.scheduler.status.pendingBooking", "Awaiting booking");
+  if (status === "SCHEDULED") return tr("interview.scheduler.status.scheduled", "Scheduled");
+  if (status === "COMPLETED") return tr("interview.scheduler.status.completed", "Completed");
+  if (status === "CANCELLED") return tr("interview.scheduler.status.cancelled", "Cancelled");
+  if (status === "DRAFT") return tr("interview.scheduler.status.draft", "Draft");
+  return status ?? tr("interview.scheduler.status.pendingBooking", "Awaiting booking");
 }
 
 export default function BookingSlotPicker({
@@ -37,7 +47,7 @@ export default function BookingSlotPicker({
   const [selectedStart, setSelectedStart] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<{ meetingLink?: string | null } | null>(null);
+  const [success, setSuccess] = useState<{ meetingLink?: string | null; scheduledAt?: string | null } | null>(null);
   const [displaySlots, setDisplaySlots] = useState<InterviewSlot[]>(slots);
 
   const timezone = useMemo(
@@ -73,7 +83,7 @@ export default function BookingSlotPicker({
         return;
       }
 
-      setSuccess({ meetingLink: result.meetingLink });
+      setSuccess({ meetingLink: result.meetingLink, scheduledAt: selectedStart });
     } catch {
       setError(tr("interviews.booking.error.confirmGeneric", "An error occurred during confirmation."));
     } finally {
@@ -85,6 +95,11 @@ export default function BookingSlotPicker({
     return (
       <Card title={tr("interviews.booking.success.title", "Interview confirmed")} subtitle={tr("interviews.booking.success.subtitle", "Your appointment is booked.")}>
         <div className="space-y-4">
+          {success.scheduledAt && (
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              {formatSlot(success.scheduledAt, locale)} ({timezone})
+            </p>
+          )}
           <p className="text-sm text-[var(--text-secondary)]">
             {tr("interviews.booking.success.description", "Your interview is scheduled. A confirmation email will be sent to you.")}
           </p>
@@ -106,7 +121,7 @@ export default function BookingSlotPicker({
   return (
     <Card
       title={roleTitle ? `${tr("interviews.booking.card.titlePrefix", "Book interview -")} ${roleTitle}` : tr("interviews.booking.card.title", "Book interview")}
-      subtitle={`${tr("interviews.booking.card.status", "Status")}: ${status ?? "PENDING"}`}
+      subtitle={`${tr("interviews.booking.card.status", "Status")}: ${localizeBookingStatus(status, tr)}`}
     >
       <div className="space-y-4">
         <p className="text-sm text-[var(--text-muted)]">{tr("interviews.booking.card.timezoneDetected", "Detected timezone")}: {timezone}</p>

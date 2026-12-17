@@ -1,11 +1,13 @@
 "use client";
 import { ROUTES, rolePath } from "@/lib/routes";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { Role } from "@/lib/api";
 import { useRequireInstitution } from "@/lib/auth";
 import { useWorkspace } from "@/lib/workspace";
 import { useToast } from "@/components/ui/Toast";
+import Modal from "@/components/ui/Modal";
 import {
   Search,
   Briefcase,
@@ -24,8 +26,18 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { cancelRoleAction, publishRoleAction, stopRoleAction, deleteRoleAction } from "./actions";
-import { getClientLocale, t, Locale } from "@/lib/i18n";
+import { getClientLocale, localizePath, t, Locale } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui/PageHeader";
+
+function localizedShareUrl(shareLink: string, locale: Locale): string {
+  if (!shareLink) return "";
+  try {
+    const parsed = new URL(shareLink);
+    return `${parsed.origin}${localizePath(parsed.pathname, locale)}${parsed.search}${parsed.hash}`;
+  } catch {
+    return localizePath(shareLink, locale);
+  }
+}
 
 const STATUS_TABS = [
   { value: "ALL", label: "All Roles" },
@@ -53,16 +65,24 @@ function formatDateRange(createdAt: string | undefined, endDate: string | undefi
 export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) {
   useRequireInstitution();
 
+  const router = useRouter();
   const locale = getClientLocale();
   const [roles, setRoles] = useState<Role[]>(initialRoles);
+  useEffect(() => {
+    setRoles(initialRoles);
+  }, [initialRoles]);
   const [filter, setFilter] = useState<RoleFilterValue>("ALL");
   const [search, setSearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [publishGateRoleId, setPublishGateRoleId] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    role: Role;
+    type: "stop" | "cancel" | "delete";
+  } | null>(null);
 
-  // Actions follow the backend permissions: e.g. HR_LEAD can create/update job post
-  // sheets but not delete them, STANDARD_HR can only view.
+  // Actions follow the backend permissions: e.g. HR can create/update job post
+  // sheets but not delete them (Owner only).
   const { hasPermission } = useWorkspace();
   const toast = useToast();
   const canCreate = hasPermission("roles.create");
@@ -87,9 +107,36 @@ export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) 
   };
 
   const copyLink = (role: Role) => {
-    navigator.clipboard.writeText(role.shareLink);
+    navigator.clipboard.writeText(localizedShareUrl(role.shareLink, locale));
     setCopiedId(role.roleId);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const executeConfirmedAction = () => {
+    if (!confirmAction) return;
+    const { role, type } = confirmAction;
+    setConfirmAction(null);
+    startTransition(async () => {
+      if (type === "stop") {
+        const ok = await stopRoleAction(role.roleId);
+        if (ok) {
+          applyLocalStatus(role.roleId, "CLOSED");
+          router.refresh();
+        } else actionFailed();
+      } else if (type === "cancel") {
+        const ok = await cancelRoleAction(role.roleId);
+        if (ok) {
+          applyLocalStatus(role.roleId, "CANCELLED");
+          router.refresh();
+        } else actionFailed();
+      } else {
+        const ok = await deleteRoleAction(role.roleId);
+        if (ok) {
+          removeLocalRole(role.roleId);
+          router.refresh();
+        } else actionFailed();
+      }
+    });
   };
 
   const filtered = roles.filter((role) => {
@@ -241,8 +288,10 @@ export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) 
                       }
                       startTransition(async () => {
                         const ok = await publishRoleAction(role.roleId);
-                        if (ok) applyLocalStatus(role.roleId, "ACTIVE");
-                        else actionFailed();
+                        if (ok) {
+                          applyLocalStatus(role.roleId, "ACTIVE");
+                          router.refresh();
+                        } else actionFailed();
                       });
                     }}
                     className="p-2 rounded-lg transition-all flex items-center gap-2 text-xs font-bold text-white bg-blue-500 hover:bg-blue-400 disabled:opacity-60"
@@ -273,11 +322,7 @@ export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) 
                       disabled={isPending}
                       onClick={(e) => {
                         e.preventDefault();
-                        startTransition(async () => {
-                          const ok = await stopRoleAction(role.roleId);
-                          if (ok) applyLocalStatus(role.roleId, "CLOSED");
-                          else actionFailed();
-                        });
+                        setConfirmAction({ role, type: "stop" });
                       }}
                       className="p-2 text-[var(--text-muted)] hover:text-amber-400 hover:bg-amber-400/10 rounded-lg transition-all flex items-center gap-2 text-xs font-bold disabled:opacity-60"
                       title={t(locale, "roles.management.stop", "Stop")}
@@ -289,11 +334,7 @@ export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) 
                       disabled={isPending}
                       onClick={(e) => {
                         e.preventDefault();
-                        startTransition(async () => {
-                          const ok = await cancelRoleAction(role.roleId);
-                          if (ok) applyLocalStatus(role.roleId, "CANCELLED");
-                          else actionFailed();
-                        });
+                        setConfirmAction({ role, type: "cancel" });
                       }}
                       className="p-2 text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-400/10 rounded-lg transition-all flex items-center gap-2 text-xs font-bold disabled:opacity-60"
                       title={t(locale, "roles.management.cancel", "Cancel")}
@@ -308,12 +349,7 @@ export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) 
                   disabled={isPending}
                   onClick={(e) => {
                     e.preventDefault();
-                    if (!window.confirm(t(locale, "roles.management.deleteConfirm", "Are you sure you want to permanently delete this job post sheet? This cannot be undone."))) return;
-                    startTransition(async () => {
-                      const ok = await deleteRoleAction(role.roleId);
-                      if (ok) removeLocalRole(role.roleId);
-                      else actionFailed();
-                    });
+                    setConfirmAction({ role, type: "delete" });
                   }}
                   className="p-2 text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition-all flex items-center gap-2 text-xs font-bold disabled:opacity-60"
                   title={t(locale, "roles.management.delete", "Delete")}
@@ -332,6 +368,60 @@ export default function RolesClient({ initialRoles }: { initialRoles: Role[] }) 
             </div>
           ))}
         </div>
+      )}
+
+      {/* Confirmation modal for destructive role actions */}
+      {confirmAction && (
+        <Modal
+          open
+          onClose={() => setConfirmAction(null)}
+          title={
+            confirmAction.type === "delete"
+              ? t(locale, "roles.management.confirmDeleteTitle", "Supprimer cette fiche de poste ?")
+              : confirmAction.type === "cancel"
+                ? t(locale, "roles.management.confirmCancelTitle", "Annuler cette fiche de poste ?")
+                : t(locale, "roles.management.confirmStopTitle", "Arrêter cette fiche de poste ?")
+          }
+          description={
+            confirmAction.type === "delete"
+              ? t(locale, "roles.management.deleteConfirm", "Are you sure you want to permanently delete this job post sheet? This cannot be undone.")
+              : confirmAction.type === "cancel"
+                ? t(locale, "roles.management.cancelConfirm", "Les candidatures publiques seront fermées et cette fiche passera au statut annulé.")
+                : t(locale, "roles.management.stopConfirm", "Les candidatures publiques seront fermées et cette fiche passera au statut fermé.")
+          }
+          size="sm"
+          footer={
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="px-4 py-2 text-xs font-bold rounded-xl border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] transition-colors"
+              >
+                {t(locale, "common.cancel", "Annuler")}
+              </button>
+              <button
+                type="button"
+                onClick={executeConfirmedAction}
+                disabled={isPending}
+                className={`px-4 py-2 text-xs font-bold rounded-xl text-white transition-opacity disabled:opacity-50 ${
+                  confirmAction.type === "stop" ? "bg-amber-500 hover:bg-amber-600" : "bg-rose-500 hover:bg-rose-600"
+                }`}
+              >
+                {confirmAction.type === "delete"
+                  ? t(locale, "roles.management.delete", "Delete")
+                  : confirmAction.type === "cancel"
+                    ? t(locale, "roles.management.cancel", "Cancel")
+                    : t(locale, "roles.management.stop", "Stop")}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
+            {confirmAction.role.metadataMissing
+              ? t(locale, "roles.dashboard.untitled", "Role to complete")
+              : (confirmAction.role.title || t(locale, "roles.dashboard.untitled", "Role to complete"))}
+          </p>
+        </Modal>
       )}
 
       {/* Publish gate modal — missing details */}

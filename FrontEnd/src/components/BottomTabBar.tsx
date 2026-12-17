@@ -32,9 +32,8 @@ export default function BottomTabBar({ setIsMobileOpen }: BottomTabBarProps) {
     // Applications/Interviews. Others (e.g. MEMBER) get Dashboard + Agenda only.
     const wsRole = active.kind === "institution" ? active.membership.role_specialization : null;
     const wsStatus = active.kind === "institution" ? active.membership.status : null;
-    const effectiveRole = wsRole ?? (wsStatus === "OWNER" ? "OWNER" : wsStatus === "ADMIN" ? "ADMIN" : "MEMBER");
-    const HR_FAMILY = ["OWNER", "ADMIN", "HR_LEAD", "STANDARD_HR", "RECRUITER", "HIRING_MANAGER"];
-    const isHrFamily = HR_FAMILY.includes(effectiveRole);
+    const effectiveRole = wsRole ?? (wsStatus === "OWNER" ? "OWNER" : wsStatus === "ADMIN" ? "ADMIN" : null);
+    const isHrFamily = effectiveRole !== null && ["OWNER", "ADMIN", "HR_LEAD"].includes(effectiveRole);
 
     const tabs: Tab[] = isPersonal
         ? [

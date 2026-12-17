@@ -10,7 +10,7 @@ import {
   Target,
   Users,
 } from "lucide-react";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { adminMetricsApi } from "@/lib/routes";
 import { getClientLocale, t } from "@/lib/i18n";
 
@@ -145,7 +145,7 @@ export default function AdminMetricsPage() {
 
   useEffect(() => {
     apiFetch(adminMetricsApi).then((m) => {
-      setMetrics(m as Metrics | null);
+      setMetrics(isApiSuccess(m) ? (m as Metrics) : null);
       setLoading(false);
     });
   }, []);

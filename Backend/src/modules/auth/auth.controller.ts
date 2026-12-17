@@ -15,8 +15,9 @@ import type {
   ForgotPasswordInput,
   ResetPasswordInput,
   DeleteMyAccountInput,
+  ChangePasswordInput,
 } from "./auth.schema";
-import { type AuthenticatedRequest } from "@/middleware/auth.middleware";
+import { type AuthenticatedRequest, revokeAuthSession } from "@/middleware/auth.middleware";
 
 function hashOtp(code: string, salt: string): string {
   return crypto.createHash("sha256").update(`${salt}:${code}`).digest("hex");
@@ -565,6 +566,7 @@ export const logout = asyncHandler(
     // auth.admin.signOut prend le JWT token, pas le user ID
     const token = req.headers.authorization!.replace("Bearer ", "");
 
+    revokeAuthSession(token, "global");
     const { error } = await supabaseAdmin.auth.admin.signOut(token);
 
     if (error) {
@@ -689,6 +691,50 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
 
   res.status(200).json({ message: "Password reset successfully" });
 });
+
+// ─── POST /auth/me/password ─────────────────────────────────────────────────
+
+export const changeMyPassword = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const userId = req.user?.id;
+    if (!userId) throw new AppError(401, "Unauthorized");
+    const { currentPassword, newPassword } = req.body as ChangePasswordInput;
+    const token = req.headers.authorization!.replace("Bearer ", "");
+
+    let email = req.user?.email ?? "";
+    if (!email) {
+      const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
+      email = data.user?.email ?? "";
+    }
+    if (!email) throw new AppError(400, "Failed to update password");
+
+    // Isolated, non-persistent client: the extra session this sign-in creates is
+    // removed by the "others" sign-out below.
+    const { data: verified, error: verifyError } = await createUserClient().auth.signInWithPassword({
+      email,
+      password: currentPassword,
+    });
+    if (verifyError || verified.user?.id !== userId) {
+      throw new AppError(400, "Current password is incorrect");
+    }
+
+    const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+      password: newPassword,
+    });
+    if (updateError) {
+      console.warn(`[AUTH] Password update failed for ${userId}: ${updateError.message}`);
+      throw new AppError(400, "Failed to update password");
+    }
+
+    revokeAuthSession(token, "others");
+    const { error: signOutError } = await supabaseAdmin.auth.admin.signOut(token, "others");
+    if (signOutError) {
+      console.warn(`[AUTH] Failed to revoke other sessions for ${userId}: ${signOutError.message}`);
+    }
+
+    res.status(200).json({ message: "Password updated successfully" });
+  }
+);
 
 // ─── GET /auth/me ────────────────────────────────────────────────────────────
 

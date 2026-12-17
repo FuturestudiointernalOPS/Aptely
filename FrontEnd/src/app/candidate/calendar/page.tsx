@@ -338,12 +338,16 @@ function EventCard({ ev, locale }: { ev: CalendarEvent; locale: Locale }) {
           {" · "}
           {ev.date.toLocaleDateString(locale === "fr" ? "fr-FR" : "en-US", { day: "numeric", month: "short" })}
         </div>
-        {!isPast && (
+        {ev.interviewStatus === "COMPLETED" ? (
+          <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-slate-400/15 text-[var(--text-secondary)]">
+            {t(locale, "interviewer.status.completed", "Terminé")}
+          </span>
+        ) : !isPast ? (
           <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-400/10 text-emerald-400">
             <Video size={9} />
             {t(locale, "individual.calendar.interview", "Entretien")}
           </span>
-        )}
+        ) : null}
       </div>
     </div>
   );

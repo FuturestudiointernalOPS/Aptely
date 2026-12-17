@@ -1,10 +1,13 @@
 import { Response } from "express";
+import { normalizeRole } from "@/middleware/permissions.middleware";
 import { supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
 import { writeAuditLog } from "@/middleware/audit.middleware";
+import { checkPermission } from "@/middleware/permissions.middleware";
 import { asyncHandler, paginate } from "@/utils/helpers";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 import { createNotification, NOTIF_LINKS, NOTIF_TITLES } from "@/modules/notifications/notifications.service";
+import { resolveInstitutionId } from "@/modules/institution/institution.service";
 import { STORAGE_BUCKETS, buildStoragePath, ensureBucketExistsOrThrow } from "@/services/storage.service";
 import type {
   CreateTemplateInput,
@@ -294,13 +297,17 @@ export const getChecklist = asyncHandler(
 
     if (appError || !app) throw new AppError(404, "Application not found");
 
-    // Access control: institution member OR candidate owner
+    // Access: candidate owner OR institution member with onboarding.manage
     const roleData = app.roles as unknown;
     const roleInst = Array.isArray(roleData) ? roleData[0] : (roleData as { institution_id: string });
-    const isInstitutionMember = !!user.institutionId && roleInst?.institution_id === user.institutionId;
     const isCandidate = app.candidate_id === user.id;
+    const institutionMatch = !!user.institutionId && roleInst?.institution_id === user.institutionId;
+    const isHr =
+      institutionMatch && user.institutionId
+        ? await checkPermission(user.id, user.institutionId, "onboarding.manage")
+        : false;
 
-    if (!isInstitutionMember && !isCandidate) {
+    if (!isHr && !isCandidate) {
       throw new AppError(403, "Access denied");
     }
 
@@ -377,16 +384,25 @@ export const updateTaskStatus = asyncHandler(
 
     if (appError || !app) throw new AppError(404, "Application not found");
 
-    const taskRoleData = app.roles as unknown as { institution_id: string };
-    const isInstitutionMember = !!user.institutionId && taskRoleData?.institution_id === user.institutionId;
+    const taskRoleRaw = app.roles as unknown;
+    const taskRoleData = (Array.isArray(taskRoleRaw) ? taskRoleRaw[0] : taskRoleRaw) as {
+      institution_id: string;
+    };
     const isCandidate = app.candidate_id === user.id;
+    const institutionMatch =
+      !!user.institutionId && taskRoleData?.institution_id === user.institutionId;
+    const isHr =
+      institutionMatch && user.institutionId
+        ? await checkPermission(user.id, user.institutionId, "onboarding.manage")
+        : false;
 
-    if (isCandidate && !isInstitutionMember) {
-      // Candidate can only update tasks assigned to them
+    if (isHr) {
+      // HR with onboarding.manage may update any task
+    } else if (isCandidate) {
       if (task.assignee_type !== "CANDIDATE") {
         throw new AppError(403, "This task is not assigned to you");
       }
-    } else if (!isInstitutionMember) {
+    } else {
       throw new AppError(403, "Access denied");
     }
 
@@ -463,10 +479,15 @@ export const presignDocumentUpload = asyncHandler(
 
     const presignRoleData = app.roles as unknown;
     const presignRole = Array.isArray(presignRoleData) ? presignRoleData[0] : (presignRoleData as { institution_id: string });
-    const isInstitutionMemberPresign = !!user.institutionId && presignRole?.institution_id === user.institutionId;
     const isCandidatePresign = app.candidate_id === user.id;
+    const institutionMatchPresign =
+      !!user.institutionId && presignRole?.institution_id === user.institutionId;
+    const isHrPresign =
+      institutionMatchPresign && user.institutionId
+        ? await checkPermission(user.id, user.institutionId, "onboarding.manage")
+        : false;
 
-    if (!isInstitutionMemberPresign && !isCandidatePresign) {
+    if (!isHrPresign && !isCandidatePresign) {
       throw new AppError(403, "Access denied");
     }
 
@@ -699,16 +720,53 @@ export const initSigningChain = asyncHandler(
   }
 );
 
+async function assertDocumentInInstitution(documentId: string, institutionId: string): Promise<void> {
+  const { data, error } = await supabaseAdmin
+    .from("onboarding_documents")
+    .select("id, onboarding_checklists!inner(applications!inner(roles!inner(institution_id)))")
+    .eq("id", documentId)
+    .eq("onboarding_checklists.applications.roles.institution_id", institutionId)
+    .maybeSingle();
+
+  if (error || !data) throw new AppError(404, "Document not found");
+}
+
+/** Owner-level members (OWNER / ADMIN) can act on any step; HR only on non-owner steps. */
+async function assertCanActOnStep(userId: string, institutionId: string, signerRole: string): Promise<void> {
+  const { data: membership } = await supabaseAdmin
+    .from("institution_members")
+    .select("role_specialization, status")
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  const rawRole =
+    (membership?.role_specialization as string | null) ??
+    (membership?.status as string | null) ??
+    null;
+  if (!rawRole) throw new AppError(403, "Not a member of this institution");
+  const effectiveRole = normalizeRole(rawRole);
+  if (effectiveRole === "PENDING" || effectiveRole === "SUSPENDED") {
+    throw new AppError(403, "Not an active member of this institution");
+  }
+  const ownerLevel = effectiveRole === "OWNER" || effectiveRole === "ADMIN";
+  const stepIsOwnerOnly = ["OWNER", "ADMIN"].includes(signerRole);
+  if (!ownerLevel && stepIsOwnerOnly) {
+    throw new AppError(403, `This step requires signer role: ${signerRole}`);
+  }
+}
+
 /**
  * GET /onboarding/documents/:id/signing-chain
  * Read the signing chain status for a document.
  */
 export const getSigningChain = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const user = req.user!;
-    if (!user.institutionId) throw new AppError(403, "Workspace context required");
+    const institutionId = resolveInstitutionId(req);
+    if (!institutionId) throw new AppError(403, "Workspace context required");
 
     const documentId = req.params["id"] as string;
+    await assertDocumentInInstitution(documentId, institutionId);
 
     const { data, error } = await supabaseAdmin
       .from("document_signers")
@@ -733,13 +791,16 @@ export const getSigningChain = asyncHandler(
 export const signDocument = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const user = req.user!;
-    if (!user.institutionId) throw new AppError(403, "Workspace context required");
+    const institutionId = resolveInstitutionId(req);
+    if (!institutionId) throw new AppError(403, "Workspace context required");
 
     const documentId = req.params["id"] as string;
     const position = parseInt(req.params["position"] as string, 10);
     if (!Number.isFinite(position) || position < 1) throw new AppError(400, "Invalid position");
 
     const { signature_meta } = req.body as SignDocumentInput;
+
+    await assertDocumentInInstitution(documentId, institutionId);
 
     // Load the step.
     const { data: stepRow, error: stepErr } = await supabaseAdmin
@@ -766,23 +827,7 @@ export const signDocument = asyncHandler(
       throw new AppError(409, `Step ${blocked.position} must be signed first`);
     }
 
-    // Verify user's role matches (OWNER can sign any step).
-    const { data: membership } = await supabaseAdmin
-      .from("institution_members")
-      .select("role_specialization, role_custom_label")
-      .eq("user_id", user.id)
-      .eq("institution_id", user.institutionId)
-      .maybeSingle();
-
-    const effectiveRole =
-      membership?.role_specialization === "CUSTOM" && membership?.role_custom_label
-        ? membership.role_custom_label
-        : membership?.role_specialization ?? null;
-
-    if (!effectiveRole) throw new AppError(403, "Not a member of this institution");
-    if (effectiveRole !== "OWNER" && effectiveRole !== stepRow.signer_role) {
-      throw new AppError(403, `This step requires signer role: ${stepRow.signer_role}`);
-    }
+    await assertCanActOnStep(user.id, institutionId, stepRow.signer_role as string);
 
     const now = new Date().toISOString();
     const { data: updated, error: updateErr } = await supabaseAdmin
@@ -810,13 +855,16 @@ export const signDocument = asyncHandler(
 export const rejectSignerStep = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const user = req.user!;
-    if (!user.institutionId) throw new AppError(403, "Workspace context required");
+    const institutionId = resolveInstitutionId(req);
+    if (!institutionId) throw new AppError(403, "Workspace context required");
 
     const documentId = req.params["id"] as string;
     const position = parseInt(req.params["position"] as string, 10);
     if (!Number.isFinite(position) || position < 1) throw new AppError(400, "Invalid position");
 
     const { reason } = req.body as RejectSignerStepInput;
+
+    await assertDocumentInInstitution(documentId, institutionId);
 
     const { data: stepRow, error: stepErr } = await supabaseAdmin
       .from("document_signers")
@@ -829,6 +877,8 @@ export const rejectSignerStep = asyncHandler(
     if (stepRow.status !== "PENDING") {
       throw new AppError(409, `Step already ${(stepRow.status as string).toLowerCase()}`);
     }
+
+    await assertCanActOnStep(user.id, institutionId, stepRow.signer_role as string);
 
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from("document_signers")

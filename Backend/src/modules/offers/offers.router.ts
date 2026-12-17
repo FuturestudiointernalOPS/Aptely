@@ -309,7 +309,7 @@ router.post("/sign/:token", signOfferByToken);
  * GET /offers/:id/resolve-signers
  * Resolve org-chart signers for an offer (department manager or OWNER fallback)
  */
-router.get("/:id/resolve-signers", authGuard, resolveOfferSigners);
+router.get("/:id/resolve-signers", authGuard, requirePermission("offers.manage"), resolveOfferSigners);
 
 /**
  * GET /offers/:id/signed-pdf

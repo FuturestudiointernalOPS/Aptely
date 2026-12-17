@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { normalizeRole } from "@/middleware/permissions.middleware";
 import { supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
 import { asyncHandler } from "@/utils/helpers";
@@ -11,7 +12,7 @@ import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 
 interface CreateApprovalChainBody {
   steps: Array<{
-    required_role: string; // 'HR_LEAD' | 'OWNER' | custom
+    required_role: string; // 'HR_LEAD' | 'OWNER' (legacy values are folded by normalizeRole)
   }>;
 }
 
@@ -46,7 +47,7 @@ async function assertOfferInWorkspace(
 async function getApproverRole(userId: string, institutionId: string): Promise<string | null> {
   const { data } = await supabaseAdmin
     .from("institution_members")
-    .select("role_specialization, role_custom_label, status")
+    .select("role_specialization, status")
     .eq("user_id", userId)
     .eq("institution_id", institutionId)
     .maybeSingle();
@@ -54,10 +55,23 @@ async function getApproverRole(userId: string, institutionId: string): Promise<s
   if (!data) return null;
   if (data.status === "SUSPENDED" || data.status === "PENDING") return null;
 
-  if (data.role_specialization === "CUSTOM" && data.role_custom_label) {
-    return data.role_custom_label;
-  }
-  return (data.role_specialization as string | null) ?? (data.status as string | null);
+  // Legacy roles are folded into Owner / HR.
+  return normalizeRole(
+    (data.role_specialization as string | null) ?? (data.status as string | null)
+  );
+}
+
+/** OWNER and ADMIN are both "Owner"; every other role is "HR". */
+const isOwnerLevel = (role: string | null | undefined): boolean =>
+  role === "OWNER" || role === "ADMIN";
+
+/**
+ * Whether a member with `approverRole` can act on a step requiring `requiredRole`.
+ * Owner-level members can act on any step; HR members only on HR steps.
+ */
+function canActOnStep(approverRole: string, requiredRole: string): boolean {
+  if (isOwnerLevel(approverRole)) return true;
+  return !isOwnerLevel(normalizeRole(requiredRole));
 }
 
 // ─── POST /offers/:id/approval-chain ─────────────────────────────────────────
@@ -188,7 +202,7 @@ async function decideOnStep(
   if (!approverRole) throw new AppError(403, "Not a member of this institution");
 
   // OWNER can approve any step.
-  if (approverRole !== "OWNER" && approverRole !== stepRow.required_role) {
+  if (!canActOnStep(approverRole, stepRow.required_role as string)) {
     throw new AppError(403, `This step requires role: ${stepRow.required_role}`);
   }
 

@@ -1,6 +1,7 @@
 import { supabaseAdmin, createAuthenticatedClient } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
 import { writeAuditLog } from "@/middleware/audit.middleware";
+import { checkPermission } from "@/middleware/permissions.middleware";
 import { dispatchWebhook } from "@/modules/webhooks/webhooks.service";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 import type { Response } from "express";
@@ -17,16 +18,6 @@ export const OFFER_VALID_TRANSITIONS: Record<string, string[]> = {
   REJECTED: [],
   EXPIRED:  [],
 };
-
-export function resolveOfferActorType(
-  input: string | { institutionId?: string | null }
-): "HR" | "CANDIDATE" {
-  if (typeof input === "string") {
-    if (input === "HR" || input === "CANDIDATE") return input;
-    return "CANDIDATE";
-  }
-  return input?.institutionId ? "HR" : "CANDIDATE";
-}
 
 // ─── DB Assertions ───────────────────────────────────────────────────────────
 
@@ -91,12 +82,21 @@ export async function assertOfferAccessByUser(offerId: string, user: Authenticat
   const role = Array.isArray(roleData) ? roleData[0] : roleData;
   if (!role || typeof role !== "object") throw new AppError(404, "Offer role not found");
 
-  const isHrAllowed = !!user.institutionId && (role as Record<string, unknown>).institution_id === user.institutionId;
   const isCandidateAllowed = (app as Record<string, unknown>)?.candidate_id === user.id;
+  const institutionMatch =
+    !!user.institutionId &&
+    (role as Record<string, unknown>).institution_id === user.institutionId;
+
+  // HR path requires offers.manage — bare membership is not enough.
+  let isHrAllowed = false;
+  if (institutionMatch && user.institutionId) {
+    isHrAllowed = await checkPermission(user.id, user.institutionId, "offers.manage");
+  }
 
   if (!isHrAllowed && !isCandidateAllowed) throw new AppError(403, "Access denied");
 
-  return { offer: data, application: app as Record<string, unknown>, role };
+  const actorType: "HR" | "CANDIDATE" = isHrAllowed ? "HR" : "CANDIDATE";
+  return { offer: data, application: app as Record<string, unknown>, role, actorType };
 }
 
 // ─── Utility Helpers ─────────────────────────────────────────────────────────
@@ -253,7 +253,7 @@ export async function resolveOfferTerminalAction(
 
   if (error) throw new AppError(500, `Failed to set offer status to ${terminalStatus}`);
 
-  const actorType = resolveOfferActorType(user);
+  const actorType = access.actorType;
 
   const { data: maxRound } = await supabaseAdmin
     .from("offer_counter_history")

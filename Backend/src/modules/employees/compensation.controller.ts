@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { normalizeRole } from "@/middleware/permissions.middleware";
 import type { AuthenticatedRequest } from "../../middleware/auth.middleware";
 import { supabaseAdmin } from "../../config/supabase";
 import type { CreateSalaryBandInput, UpdateSalaryBandInput, CreateCompReviewInput, CompReviewStatus } from "./compensation.schema";
@@ -168,7 +169,7 @@ const APPROVAL_FLOW: Record<string, CompReviewStatus> = {
 // Roles that can advance each stage. All stages require compensation.manage permission (already enforced by router).
 // Additional role check per stage prevents SoD bypass.
 const STAGE_ROLES: Record<string, string[]> = {
-  draft:            ["OWNER", "ADMIN", "HR_LEAD", "STANDARD_HR"],       // submit
+  draft:            ["OWNER", "ADMIN", "HR_LEAD"],                       // submit
   submitted:        ["OWNER", "ADMIN", "HR_LEAD"],                       // hr_approved
   hr_approved:      ["OWNER", "ADMIN", "HR_LEAD"],                       // finance_approved
   finance_approved: ["OWNER", "ADMIN"],                                   // ceo_approved
@@ -188,7 +189,9 @@ export async function updateCompReview(req: AuthenticatedRequest, res: Response)
     .eq("user_id", userId)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  const role = (membership?.role_specialization as string | null) ?? (membership?.status as string | null) ?? "";
+  const role = normalizeRole(
+    (membership?.role_specialization as string | null) ?? (membership?.status as string | null)
+  );
   const { action } = req.body as { action?: "approve" | "submit"; notes?: string; new_salary?: number; effective_date?: string; change_reason?: string };
 
   const { data: review } = await supabaseAdmin

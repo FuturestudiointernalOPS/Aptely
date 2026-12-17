@@ -60,6 +60,16 @@ function formatDate(iso: string, locale: string): string {
   });
 }
 
+function formatStartDate(iso: string, locale: string): string {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(locale === "en" ? "en-US" : "fr-FR", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export default function OfferDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const locale = getClientLocale();
@@ -375,7 +385,9 @@ export default function OfferDetailPage({ params }: { params: Promise<{ id: stri
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                 />
               ) : (
-                <p className="text-[var(--text-primary)] text-sm font-medium">{form[key] || "—"}</p>
+                <p className="text-[var(--text-primary)] text-sm font-medium">
+                  {key === "startDate" && form[key] ? formatStartDate(form[key], locale) : (form[key] || "—")}
+                </p>
               )}
             </div>
           ))}

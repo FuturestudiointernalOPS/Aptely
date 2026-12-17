@@ -60,7 +60,7 @@ export function DecisionRatifier({
     <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
       <div>
         <h3 className="text-[var(--text-primary)] font-bold text-sm">
-          {tr("decisionRatifier.title", "Ratification directeur")}
+          {tr("decisionRatifier.title", "Validation de la décision")}
         </h3>
         <p className="text-[var(--text-muted)] text-xs mt-0.5">{candidateName}</p>
       </div>
@@ -68,8 +68,14 @@ export function DecisionRatifier({
       {/* Decision summary */}
       <div className="bg-[var(--bg-raised)] border border-[var(--border)] rounded-xl px-4 py-3 space-y-1">
         <p className="text-xs text-[var(--text-muted)] uppercase tracking-wide font-semibold">
-          {tr("decisionRatifier.managerDecision", "Décision du manager")}
-          {" "}<span className={`${ACTION_STYLE[decision.action]} normal-case tracking-normal font-bold`}>{decision.action}</span>
+          {tr("decisionRatifier.managerDecision", "Décision proposée")}
+          {" "}<span className={`${ACTION_STYLE[decision.action]} normal-case tracking-normal font-bold`}>
+            {decision.action === "ACCEPT"
+              ? tr("decisionMaker.acceptShort", "Accepter")
+              : decision.action === "REJECT"
+                ? tr("decisionMaker.rejectShort", "Rejeter")
+                : tr("decisionMaker.holdShort", "En attente")}
+          </span>
         </p>
         {decision.reason && (
           <p className="text-sm text-[var(--text-secondary)]">{decision.reason}</p>

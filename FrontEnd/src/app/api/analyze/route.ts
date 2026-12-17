@@ -2,8 +2,49 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { CandidateAnalysis } from "@/types/landing";
 
+/** Simple per-IP sliding window — enough to blunt Gemini abuse on this route. */
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 10;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function clientIp(request: NextRequest): string {
+  return (
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    request.headers.get("x-real-ip") ||
+    "unknown"
+  );
+}
+
+function allowRequest(ip: string): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(ip);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= RATE_MAX) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function hasAuthSession(request: NextRequest): boolean {
+  const bearer = request.headers.get("authorization");
+  if (bearer?.startsWith("Bearer ") && bearer.length > 16) return true;
+  const access = request.cookies.get("hr_access_token")?.value;
+  return Boolean(access && access.length > 0);
+}
+
 export async function POST(request: NextRequest) {
   try {
+    if (!hasAuthSession(request)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const ip = clientIp(request);
+    if (!allowRequest(ip)) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    }
+
     const body = await request.json();
     const { role, stack, seniority, context } = body as {
       role: string;

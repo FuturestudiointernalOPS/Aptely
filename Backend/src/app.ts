@@ -66,7 +66,22 @@ app.use(helmet({
   hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
   referrerPolicy: { policy: "strict-origin-when-cross-origin" },
   frameguard: { action: "deny" },
-  contentSecurityPolicy: false,
+  // Strict default CSP; Swagger UI needs a slightly looser policy on /api-docs.
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", "data:", "https:"],
+      connectSrc: ["'self'"],
+      fontSrc: ["'self'", "data:"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+    },
+  },
 }));
 app.use(
   cors({
@@ -89,22 +104,16 @@ app.use(globalRateLimiter);
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get("/health", async (_req, res) => {
   const timestamp = new Date().toISOString();
-  const { getEmailDeliveryStatus } = await import("./services/email.service");
-  const email = getEmailDeliveryStatus();
   try {
     const { supabaseAdmin } = await import("./config/supabase");
-    const start = Date.now();
     const { error } = await supabaseAdmin.from("institutions").select("id").limit(1);
-    const latencyMs = Date.now() - start;
     res.json({
       status: error ? "degraded" : "ok",
       db: error ? "error" : "ok",
-      latency_ms: latencyMs,
-      email,
       timestamp,
     });
   } catch {
-    res.status(503).json({ status: "error", db: "unreachable", email, timestamp });
+    res.status(503).json({ status: "error", db: "unreachable", timestamp });
   }
 });
 
@@ -146,13 +155,32 @@ app.get(
   getCandidateInterviewHistoryEnriched
 );
 
-// ─── OpenAPI / Swagger UI ──────────────────────────────────────────────────────
-const openapiDoc = parseYaml(readFileSync(join(__dirname, "openapi.yaml"), "utf8")) as Record<string, unknown>;
-app.get("/openapi.json", (_req, res) => res.json(openapiDoc));
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openapiDoc, {
-  customSiteTitle: "Aptely API Docs",
-  customCss: ".swagger-ui .topbar { display: none }",
-}));
+// ─── OpenAPI / Swagger UI (disabled in production) ─────────────────────────────
+if (env.NODE_ENV !== "production") {
+  const openapiDoc = parseYaml(readFileSync(join(__dirname, "openapi.yaml"), "utf8")) as Record<string, unknown>;
+  app.get("/openapi.json", (_req, res) => res.json(openapiDoc));
+  app.use(
+    "/api-docs",
+    helmet.contentSecurityPolicy({
+      useDefaults: true,
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:", "https:"],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'", "data:"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+    }),
+    swaggerUi.serve,
+    swaggerUi.setup(openapiDoc, {
+      customSiteTitle: "Aptely API Docs",
+      customCss: ".swagger-ui .topbar { display: none }",
+    })
+  );
+}
 
 // ─── 404 + Error handlers (must be last) ──────────────────────────────────────
 app.use(notFound);

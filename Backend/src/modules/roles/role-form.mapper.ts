@@ -110,6 +110,116 @@ function buildApplicationForm(fullForm?: UnknownRecord): ApplicationFormField[] 
   return null;
 }
 
+export type PublicOfferSkill = {
+  name: string;
+  importance: string | null;
+};
+
+export type PublicOfferSalaryRange = {
+  min: string;
+  max: string;
+  currency: string;
+};
+
+function normalizeSkillName(skill: unknown): string | null {
+  if (typeof skill === "string") {
+    const trimmed = skill.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (skill && typeof skill === "object" && !Array.isArray(skill)) {
+    const record = skill as UnknownRecord;
+    const name = firstNonEmptyString(record, ["name", "skillName", "label"]);
+    return name;
+  }
+  return null;
+}
+
+function normalizeSkillImportance(skill: unknown): string | null {
+  if (!skill || typeof skill !== "object" || Array.isArray(skill)) return null;
+  const record = skill as UnknownRecord;
+  const importance = firstNonEmptyString(record, ["importance", "priority", "level"]);
+  return importance;
+}
+
+function buildWorkMode(fullForm?: UnknownRecord): string | null {
+  if (!fullForm) return null;
+
+  const remoteRule = firstNonEmptyString(fullForm, ["remoteRule", "remotePolicy", "workMode", "work_mode"]);
+  if (!remoteRule) {
+    return pickNestedString(fullForm, ["constraints", "identity"], ["remoteRule", "remotePolicy", "workMode"]);
+  }
+  if (remoteRule.toLowerCase() === "other") {
+    const other =
+      firstNonEmptyString(fullForm, ["remoteRuleOther", "remote_policy_other"])
+      ?? pickNestedString(fullForm, ["constraints"], ["remoteRuleOther"]);
+    return other ?? null;
+  }
+  return remoteRule;
+}
+
+function buildSalaryRange(fullForm?: UnknownRecord): PublicOfferSalaryRange | null {
+  if (!fullForm) return null;
+
+  const min =
+    firstNonEmptyString(fullForm, ["salaryMin", "salary_min"])
+    ?? pickNestedString(fullForm, ["constraints"], ["salaryMin", "salary_min"]);
+  const max =
+    firstNonEmptyString(fullForm, ["salaryMax", "salary_max"])
+    ?? pickNestedString(fullForm, ["constraints"], ["salaryMax", "salary_max"]);
+  if (!min || !max) return null;
+
+  const currency =
+    firstNonEmptyString(fullForm, ["salaryCurrency", "salary_currency"])
+    ?? pickNestedString(fullForm, ["constraints"], ["salaryCurrency", "salary_currency"])
+    ?? "EUR";
+
+  return { min, max, currency };
+}
+
+function buildPublicSkills(fullForm?: UnknownRecord): PublicOfferSkill[] {
+  if (!fullForm || !Array.isArray(fullForm.skills)) return [];
+
+  return fullForm.skills
+    .map((skill) => {
+      const name = normalizeSkillName(skill);
+      if (!name) return null;
+      return {
+        name,
+        importance: normalizeSkillImportance(skill),
+      };
+    })
+    .filter((item): item is PublicOfferSkill => item !== null);
+}
+
+/** Fields safe to expose on the public job offer (no internal Role DNA). */
+export function derivePublicOfferFieldsFromFullForm(fullForm?: UnknownRecord): {
+  skills: PublicOfferSkill[];
+  work_mode: string | null;
+  salary_range: PublicOfferSalaryRange | null;
+  success_6_months: string | null;
+  team_size: string | null;
+  reporting_to: string | null;
+} {
+  const success6 =
+    firstNonEmptyString(fullForm, ["success6Month", "success6Months", "success_6_months"])
+    ?? pickNestedString(fullForm, ["mission", "context"], ["success6Month", "success6Months"]);
+  const teamSize =
+    firstNonEmptyString(fullForm, ["teamSize", "team_size"])
+    ?? pickNestedString(fullForm, ["constraints", "teamContext"], ["teamSize", "team_size", "size"]);
+  const reportingTo =
+    firstNonEmptyString(fullForm, ["reportingTo", "reportsTo", "reporting_to"])
+    ?? pickNestedString(fullForm, ["constraints", "teamContext"], ["reportingTo", "reportsTo"]);
+
+  return {
+    skills: buildPublicSkills(fullForm),
+    work_mode: buildWorkMode(fullForm),
+    salary_range: buildSalaryRange(fullForm),
+    success_6_months: success6,
+    team_size: teamSize,
+    reporting_to: reportingTo,
+  };
+}
+
 export function deriveRoleFieldsFromFullForm(fullForm?: UnknownRecord): {
   title: string;
   description: string | null;
@@ -125,8 +235,8 @@ export function deriveRoleFieldsFromFullForm(fullForm?: UnknownRecord): {
     ?? "Untitled Role";
 
   const description =
-    firstNonEmptyString(fullForm, ["mission90Day", "mission", "description"])
-    ?? pickNestedString(fullForm, ["mission", "context"], ["mission90Day", "description", "summary"]);
+    firstNonEmptyString(fullForm, ["description", "mission90Day", "mission"])
+    ?? pickNestedString(fullForm, ["mission", "context"], ["description", "summary", "mission90Day"]);
   const location = buildLocation(fullForm);
   const type =
     firstNonEmptyString(fullForm, ["type", "contractType", "employmentType"])
@@ -145,4 +255,18 @@ export function deriveRoleFieldsFromFullForm(fullForm?: UnknownRecord): {
     endDate,
     applicationForm,
   };
+}
+
+/** ACTIVE and (no end date, or end date still today inclusive). */
+export function isRoleOpenForApplications(
+  status: string | null | undefined,
+  endDate: string | null | undefined,
+): boolean {
+  if (status !== "ACTIVE") return false;
+  if (!endDate) return true;
+  const end = new Date(endDate);
+  if (Number.isNaN(end.getTime())) return true;
+  const endOfDay = new Date(end);
+  endOfDay.setHours(23, 59, 59, 999);
+  return Date.now() <= endOfDay.getTime();
 }

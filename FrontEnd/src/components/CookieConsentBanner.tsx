@@ -11,6 +11,8 @@ export function CookieConsentBanner() {
       location="bottom"
       buttonText={t(locale, "cookie.accept", "Accepter")}
       declineButtonText={t(locale, "cookie.decline", "Refuser")}
+      ariaAcceptLabel={t(locale, "cookie.acceptAria", "Accepter les cookies")}
+      ariaDeclineLabel={t(locale, "cookie.declineAria", "Refuser les cookies")}
       enableDeclineButton
       cookieName="aptely_cookie_consent"
       style={{

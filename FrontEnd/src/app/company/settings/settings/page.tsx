@@ -14,6 +14,7 @@ import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { getClientLocale, localizePath, setLocaleCookie, t } from "@/lib/i18n";
 import { AvatarUploader } from "@/components/ui/AvatarUploader";
 import { LogoUploader } from "@/components/ui/LogoUploader";
+import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { useToast } from "@/components/ui/Toast";
 import { InstitutionSettingsSchema, parseForm } from "@/lib/schemas";
 import { useAuth, useRequireInstitution } from "@/lib/auth";
@@ -26,6 +27,7 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  Lock,
   LogOut,
   MapPin,
   ShieldCheck,
@@ -115,9 +117,10 @@ export default function InstitutionSettingsPage() {
   const [memberStatus, setMemberStatus] = useState<string | null>(null);
   const [ownerEmails, setOwnerEmails] = useState<string[]>([]);
   const [activityLog, setActivityLog] = useState<ActivityItem[]>([]);
-  const [displayInviteCode, setDisplayInviteCode] = useState("--------");
+  const [displayInviteCode, setDisplayInviteCode] = useState("");
   const [displayInviteToken, setDisplayInviteToken] = useState("");
   const [displayInviteId, setDisplayInviteId] = useState<string | null>(null);
+  const [inviteLoadError, setInviteLoadError] = useState(false);
   const [regeneratingInvite, setRegeneratingInvite] = useState(false);
 
   // Owner role label — self-service rename
@@ -212,29 +215,42 @@ export default function InstitutionSettingsPage() {
         currentMember?.membershipStatus === "OWNER" || currentMember?.membershipStatus === "ADMIN";
       try {
         let token = "";
-        // Always GET first — ensures same token as Équipe
-        const invites = await apiFetch(institutionInvitationsApi, "HR", {
+        // List no longer returns plaintext tokens — create returns once; regenerate CTA reveals.
+        const invitesRes = await apiFetch(institutionInvitationsApi, "HR", {
           method: "GET",
         });
-        if (Array.isArray(invites) && invites.length > 0) {
-          token = String(invites[0].token || "");
-          setDisplayInviteId(String(invites[0].id || ""));
-        }
-        // Only POST if no existing invite AND user may create one
-        if (!token && canCreateInvite) {
-          const created = await apiFetch(institutionInvitationsApi, "HR", {
-            method: "POST",
-            body: JSON.stringify({}),
-          });
-          token = created?.token || created?.data?.token || "";
-          setDisplayInviteId(created?.id || created?.data?.id || "");
-        }
-        if (token) {
-          setDisplayInviteToken(token);
-          setDisplayInviteCode(token);
+        if (!isApiSuccess(invitesRes) && invitesRes && typeof invitesRes === "object" && "error" in invitesRes) {
+          setInviteLoadError(true);
+        } else {
+          const invites = Array.isArray(invitesRes)
+            ? invitesRes
+            : Array.isArray((invitesRes as any)?.data)
+              ? (invitesRes as any).data
+              : [];
+          if (invites.length > 0) {
+            const first = invites[0] as { id?: string; token?: string };
+            setDisplayInviteId(String(first.id || ""));
+            token = String(first.token || "");
+          } else if (canCreateInvite) {
+            const created = await apiFetch(institutionInvitationsApi, "HR", {
+              method: "POST",
+              body: JSON.stringify({}),
+            });
+            if (!isApiSuccess(created)) {
+              setInviteLoadError(true);
+            } else {
+              token = created?.token || created?.data?.token || "";
+              setDisplayInviteId(created?.id || created?.data?.id || "");
+            }
+          }
+          if (token) {
+            setDisplayInviteToken(token);
+            setDisplayInviteCode(token);
+            setInviteLoadError(false);
+          }
         }
       } catch {
-        /* ignore */
+        setInviteLoadError(true);
       }
 
       setOwnerStatusLoading(false);
@@ -522,7 +538,7 @@ export default function InstitutionSettingsPage() {
         return;
       }
 
-      if (!response) {
+      if (!isApiSuccess(response)) {
         setSaveBanner(
           tr(
             "institution.settings.deleteBlockedLastOwner",
@@ -532,8 +548,8 @@ export default function InstitutionSettingsPage() {
         return;
       }
 
-      logout();
-      router.push(ROUTES.login);
+      await logout();
+      router.push(localizePath(ROUTES.login, locale));
     } catch (error) {
       console.error("[Settings] Delete account failed:", error);
       setSaveBanner(
@@ -990,6 +1006,15 @@ export default function InstitutionSettingsPage() {
                   )}
                 </p>
 
+                {inviteLoadError || !displayInviteToken ? (
+                  <div className="rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-300">
+                    {tr(
+                      "institution.settings.inviteLink.unavailable",
+                      "Le lien d'invitation est temporairement indisponible (service d'invitation en erreur).",
+                    )}
+                  </div>
+                ) : (
+                  <>
                 {/* Lien d'invitation */}
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-deep)] p-3">
                   <p className="text-[11px] uppercase tracking-wide text-[var(--text-muted)] mb-1">
@@ -1088,6 +1113,8 @@ export default function InstitutionSettingsPage() {
                       : tr("institution.settings.inviteLink.regenerate", "Regenerate link")}
                   </button>
                 )}
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -1137,7 +1164,7 @@ export default function InstitutionSettingsPage() {
                   maxLength={80}
                   placeholder={tr(
                     "institution.settings.ownerLabel.placeholder",
-                    "ex: Directeur RH, Head of People…",
+                    "ex : Fondateur, Head of People…",
                   )}
                   className="flex-1 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg-raised)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]/40"
                 />
@@ -1162,9 +1189,9 @@ export default function InstitutionSettingsPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    logout();
-                    router.push(ROUTES.login);
+                  onClick={async () => {
+                    await logout();
+                    router.push(localizePath(ROUTES.login, locale));
                   }}
                   className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]/30"
                 >
@@ -1187,6 +1214,18 @@ export default function InstitutionSettingsPage() {
                       )}
                 </button>
               </div>
+            </div>
+          </div>
+
+          <div className="bg-[var(--bg-surface)] border border-[var(--border)] overflow-hidden">
+            <div className="border-b border-[var(--border)] px-5 py-3 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[var(--accent)]" />
+              <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)]">
+                {tr("settings.password.title", "Changer le mot de passe")}
+              </p>
+            </div>
+            <div className="p-5">
+              <ChangePasswordForm />
             </div>
           </div>
 

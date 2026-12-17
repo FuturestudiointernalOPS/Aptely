@@ -6,7 +6,6 @@ import { Search, MapPin, Briefcase, Clock, X, Building2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useWorkspace } from "@/lib/workspace";
 import { applyPath, rolesPublicDiscoverApi, withParams, ROUTES, createAuthRedirect } from "@/lib/routes";
-import { API_URL } from "@/lib/apiHelper";
 import { getClientLocale, t, type Locale } from "@/lib/i18n";
 import Link from "next/link";
 
@@ -71,9 +70,12 @@ export default function OpportunitiesPage() {
       if (query) params.set("q", query);
       if (loc) params.set("location", loc);
       if (tp) params.set("type", tp);
-      const res = await fetch(`${API_URL}${withParams(rolesPublicDiscoverApi, params.toString())}`);
+      const res = await fetch(
+        `/api/backend${withParams(rolesPublicDiscoverApi, params.toString())}`,
+        { cache: "no-store" }
+      );
       if (!res.ok) return;
-      const json = await res.json() as { data: DiscoverRole[]; total: number };
+      const json = await res.json() as { data?: DiscoverRole[]; total?: number };
       setRoles(json.data ?? []);
       setTotal(json.total ?? 0);
     } finally {

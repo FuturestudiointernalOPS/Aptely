@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Send, Loader2, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth";
+import { useWorkspace } from "@/lib/workspace";
 import { apiFetch } from "@/lib/apiHelper";
 import { getClientLocale, t } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
@@ -23,6 +24,7 @@ export default function HRMessagesPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { user, loading } = useAuth();
+  const { active, loading: wsLoading } = useWorkspace();
 
   const userId = user?.userId ?? null;
 
@@ -44,8 +46,9 @@ export default function HRMessagesPage() {
   }, [id]);
 
   useEffect(() => {
-    if (loading) return;
+    if (loading || wsLoading) return;
     if (!user) { router.replace(ROUTES.login); return; }
+    if (active.kind !== "institution") { router.replace(ROUTES.candidate.dashboard); return; }
     const init = async () => {
       setFetching(true);
       // Load candidate name from application
@@ -56,7 +59,7 @@ export default function HRMessagesPage() {
       setFetching(false);
     };
     void init();
-  }, [loading, user, id, router, loadMessages]);
+  }, [loading, wsLoading, user, active.kind, id, router, loadMessages]);
 
   // Realtime with REST poll fallback (avoids Next overlay when WebSocket is unavailable)
   useEffect(() => {

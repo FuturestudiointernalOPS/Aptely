@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { adminStatsApi, adminMetricsApi, adminActivityApi } from "@/lib/routes";
 import {
   Users, Building2, FileText, TrendingUp, TrendingDown, BarChart3,
@@ -323,9 +323,9 @@ export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("overview");
 
   useEffect(() => {
-    apiFetch(adminStatsApi).then(s => { setStats(s as Stats | null); setLoadingS(false); });
-    apiFetch(adminMetricsApi).then(m => { setMetrics(m as Metrics | null); setLoadingM(false); });
-    apiFetch(adminActivityApi).then(a => { setActivity((a as ActivityEvent[] | null) ?? []); setLoadingA(false); });
+    apiFetch(adminStatsApi).then(s => { setStats(isApiSuccess(s) ? s as Stats : null); setLoadingS(false); });
+    apiFetch(adminMetricsApi).then(m => { setMetrics(isApiSuccess(m) ? m as Metrics : null); setLoadingM(false); });
+    apiFetch(adminActivityApi).then(a => { setActivity(isApiSuccess(a) && Array.isArray(a) ? a as ActivityEvent[] : []); setLoadingA(false); });
   }, []);
 
   const f = metrics?.funnel;
@@ -396,9 +396,9 @@ export default function AdminDashboard() {
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           {loadingS ? Array.from({ length: 5 }).map((_, i) => <SkeletonCard key={i} />) : (
             <>
-              <StatCard label={tr("admin.dashboard.statUsers", "Utilisateurs")}    value={stats?.totalUsers ?? 0}        icon={Users}       accent="bg-[var(--info-bg)] text-[var(--info)]"       trend={stats?.trends.users} />
-              <StatCard label={tr("admin.dashboard.statInstitutions", "Entreprises")}     value={stats?.totalInstitutions ?? 0}  icon={Building2}    accent="bg-[var(--accent-dim)] text-[var(--accent)]" trend={stats?.trends.institutions} sub={`${metrics?.activeInstitutions30d ?? 0} ${tr("admin.dashboard.activeSuffix", "actives")}`} />
-              <StatCard label={tr("admin.dashboard.statApplications", "Candidatures")}    value={stats?.totalApplications ?? 0}  icon={FileText}     accent="bg-[var(--warning-bg)] text-[var(--warning)]"   trend={stats?.trends.applications} />
+              <StatCard label={tr("admin.dashboard.statUsers", "Utilisateurs")}    value={stats?.totalUsers ?? 0}        icon={Users}       accent="bg-[var(--info-bg)] text-[var(--info)]"       trend={stats?.trends?.users} />
+              <StatCard label={tr("admin.dashboard.statInstitutions", "Entreprises")}     value={stats?.totalInstitutions ?? 0}  icon={Building2}    accent="bg-[var(--accent-dim)] text-[var(--accent)]" trend={stats?.trends?.institutions} sub={`${metrics?.activeInstitutions30d ?? 0} ${tr("admin.dashboard.activeSuffix", "actives")}`} />
+              <StatCard label={tr("admin.dashboard.statApplications", "Candidatures")}    value={stats?.totalApplications ?? 0}  icon={FileText}     accent="bg-[var(--warning-bg)] text-[var(--warning)]"   trend={stats?.trends?.applications} />
               <StatCard label={tr("admin.dashboard.statJobPostings", "Fiches")}          value={f?.jobPositions ?? 0}           icon={Briefcase}    accent="bg-[var(--success-bg)] text-[var(--success)]" />
               <StatCard label={tr("admin.dashboard.statSuperAdmins", "Super admins")}    value={stats?.totalSuperAdmins ?? 0}   icon={ShieldAlert}  accent="bg-[var(--error-bg)] text-[var(--error)]" />
             </>

@@ -4,7 +4,6 @@ import { useEffect, useState, useCallback } from "react";
 import { Search, Building2, MapPin, Briefcase, Clock, X } from "lucide-react";
 import Link from "next/link";
 import { applyPath, rolesPublicDiscoverApi, withParams } from "@/lib/routes";
-import { API_URL } from "@/lib/apiHelper";
 import { getClientLocale, t } from "@/lib/i18n";
 
 interface DiscoverRole {
@@ -59,9 +58,12 @@ export default function DiscoverOffersPage() {
       if (query)    params.set("q", query);
       if (loc)      params.set("location", loc);
       if (tp)       params.set("type", tp);
-      const res = await fetch(`${API_URL}${withParams(rolesPublicDiscoverApi, params.toString())}`);
+      const res = await fetch(
+        `/api/backend${withParams(rolesPublicDiscoverApi, params.toString())}`,
+        { cache: "no-store" }
+      );
       if (!res.ok) return;
-      const json = await res.json() as { data: DiscoverRole[]; total: number };
+      const json = await res.json() as { data?: DiscoverRole[]; total?: number };
       setRoles(json.data ?? []);
       setTotal(json.total ?? 0);
     } finally {
@@ -78,7 +80,7 @@ export default function DiscoverOffersPage() {
   const handleLocChange = (v: string) => { setLocation(v); setPage(1); };
   const handleTypeChange = (v: string) => { setType(v); setPage(1); };
 
-  const CONTRACT_TYPES = ["CDI", "CDD", "FREELANCE", "INTERNSHIP", "PART_TIME"];
+  const CONTRACT_TYPES = ["Full-time", "Contract", "Freelance", "Internship", "Trial-to-hire"];
 
   return (
     <div className="min-h-screen bg-[var(--bg-deep)] py-10 px-4">

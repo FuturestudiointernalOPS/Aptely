@@ -196,7 +196,22 @@ function RegisterForm() {
         let errorMsg = translate("auth.register.failed", "Failed to send code");
         try {
           const err = await res.json();
-          if (err.error) errorMsg = err.error;
+          if (err.error === "Failed to create OTP") {
+            errorMsg = translate(
+              "auth.register.otp.createFailed",
+              "Impossible d'envoyer le code. Réessayez dans un moment.",
+            );
+          } else if (
+            typeof err.error === "string" &&
+            /too many|rate limit|réessayez plus tard/i.test(err.error)
+          ) {
+            errorMsg = translate(
+              "auth.register.otp.rateLimited",
+              "Trop de demandes. Attendez quelques minutes avant de réessayer.",
+            );
+          } else if (err.error) {
+            errorMsg = err.error;
+          }
         } catch {
           /* ignore parse failure */
         }

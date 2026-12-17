@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { getClientLocale, t } from "@/lib/i18n";
 import { useRequireInstitution } from "@/lib/auth";
 import { Target, Plus, CheckCircle2, Clock, XCircle, ChevronRight } from "lucide-react";
@@ -48,8 +48,13 @@ export default function GoalsPage() {
 
   useEffect(() => {
     setLoading(true);
-    apiFetch(goalsApi, "HR").then((res: any) => {
-      setGoals(Array.isArray(res) ? res : res?.data ?? []);
+    apiFetch(goalsApi, "HR").then((res: unknown) => {
+      if (!isApiSuccess(res)) {
+        setGoals([]);
+        return;
+      }
+      const data = res as { data?: Goal[] } | Goal[];
+      setGoals(Array.isArray(data) ? data : data?.data ?? []);
     }).finally(() => setLoading(false));
   }, []);
 

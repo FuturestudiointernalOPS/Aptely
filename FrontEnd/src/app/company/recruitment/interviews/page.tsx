@@ -17,7 +17,7 @@ import { ROUTES, interviewNotesPath } from "@/lib/routes";
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
-const FULL_HR = ["OWNER", "ADMIN", "HR_LEAD", "STANDARD_HR"];
+const FULL_HR = ["OWNER", "ADMIN", "HR_LEAD"];
 
 function formatDateTime(iso: string | null, locale: string): string {
     if (!iso) return "—";
@@ -28,12 +28,13 @@ function formatDateTime(iso: string | null, locale: string): string {
     });
 }
 
-function statusBadgeAll(status: string): { classes: string; label: string } {
+function statusBadgeAll(locale: Locale, status: string): { classes: string; label: string } {
     switch (status) {
-        case "SCHEDULED": return { classes: "bg-blue-400/10 text-blue-400 border border-blue-400/20", label: status };
-        case "COMPLETED": return { classes: "bg-emerald-400/10 text-emerald-400 border border-emerald-400/20", label: status };
-        case "CANCELLED": return { classes: "bg-rose-400/10 text-rose-400 border border-rose-400/20", label: status };
-        case "DRAFT":     return { classes: "bg-amber-400/10 text-amber-400 border border-amber-400/20", label: status };
+        case "SCHEDULED": return { classes: "bg-blue-400/10 text-blue-400 border border-blue-400/20", label: t(locale, "interviewer.status.scheduled", "Scheduled") };
+        case "PENDING_CANDIDATE_BOOKING": return { classes: "bg-amber-400/10 text-amber-400 border border-amber-400/20", label: t(locale, "interviewer.status.pendingBooking", "Awaiting booking") };
+        case "COMPLETED": return { classes: "bg-emerald-400/10 text-emerald-400 border border-emerald-400/20", label: t(locale, "interviewer.status.completed", "Completed") };
+        case "CANCELLED": return { classes: "bg-rose-400/10 text-rose-400 border border-rose-400/20", label: t(locale, "interviewer.status.cancelled", "Cancelled") };
+        case "DRAFT":     return { classes: "bg-amber-400/10 text-amber-400 border border-amber-400/20", label: t(locale, "interviewer.status.draft", "Draft") };
         default:          return { classes: "bg-[var(--bg-raised)] text-[var(--text-secondary)] border border-[var(--border)]", label: status };
     }
 }
@@ -41,6 +42,7 @@ function statusBadgeAll(status: string): { classes: string; label: string } {
 function getStatusBadgeMine(locale: Locale): Record<string, { label: string; class: string }> {
     return {
         DRAFT:     { label: t(locale, "interviewer.status.draft",     "Draft"),     class: "text-[var(--text-muted)] border-[var(--border)]" },
+        PENDING_CANDIDATE_BOOKING: { label: t(locale, "interviewer.status.pendingBooking", "Awaiting booking"), class: "text-amber-400 border-amber-400/40" },
         SCHEDULED: { label: t(locale, "interviewer.status.scheduled", "Scheduled"), class: "text-[var(--accent)] border-[var(--accent)]/40" },
         COMPLETED: { label: t(locale, "interviewer.status.completed", "Completed"), class: "text-emerald-400 border-emerald-400/40" },
         CANCELLED: { label: t(locale, "interviewer.status.cancelled", "Cancelled"), class: "text-rose-400 border-rose-400/40" },
@@ -328,7 +330,7 @@ function AllInterviewsTab() {
             ) : (
                 <div className="divide-y divide-[var(--border)]">
                     {filtered.map((interview) => {
-                        const badge = statusBadgeAll(interview.status);
+                        const badge = statusBadgeAll(locale, interview.status);
                         return (
                             <Link key={interview.id} href={interviewNotesPath(interview.applicationId, interview.id)}
                                 className="flex items-center gap-4 px-4 py-3.5 hover:bg-[var(--bg-raised)] transition-colors group first:rounded-t-xl last:rounded-b-xl">
@@ -344,7 +346,14 @@ function AllInterviewsTab() {
                                         </div>
                                     </div>
                                     <div className="min-w-0">
-                                        <p className="text-[var(--text-secondary)] text-xs truncate">{interview.name} · {interview.interviewType}</p>
+                                        <p className="text-[var(--text-secondary)] text-xs truncate">
+                                            {interview.name} · {
+                                                interview.interviewType === "TECH_REVIEW" ? tr("interview.scheduler.category.techReview", "Revue Technique")
+                                                    : (interview.interviewType === "CULTURE_FIT" || interview.interviewType === "PERSONALITY") ? tr("interview.scheduler.category.personality", "Test de Personnalité")
+                                                    : interview.interviewType === "CUSTOM" ? tr("interview.scheduler.category.custom", "Autre / Custom")
+                                                    : interview.interviewType
+                                            }
+                                        </p>
                                         <div className="flex items-center gap-1 text-[var(--text-muted)] text-xs mt-0.5">
                                             <Clock className="w-3 h-3 flex-shrink-0" />
                                             <span>{formatDateTime(interview.scheduledAt, locale)}</span>

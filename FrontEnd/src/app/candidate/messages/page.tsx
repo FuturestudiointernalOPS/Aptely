@@ -331,7 +331,7 @@ export default function MessagesPage() {
                               )}
                               <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                               <p className={`text-[10px] text-right ${isMine ? "opacity-70" : "text-[var(--text-muted)]"}`}>
-                                {new Date(msg.sent_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                {new Date(msg.sent_at).toLocaleTimeString(locale === "en" ? "en-US" : "fr-FR", { hour: "2-digit", minute: "2-digit" })}
                               </p>
                             </div>
                           </div>

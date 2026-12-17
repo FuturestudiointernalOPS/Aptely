@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import {
   adminInstitutionsApi, adminInstitutionByIdApi, adminDeleteInstitutionApi, withParams
 } from "@/lib/routes";
@@ -84,9 +84,6 @@ const ROLE_COLORS: Record<string, string> = {
   OWNER:          "text-[var(--warning)] bg-[var(--warning-bg)]",
   ADMIN:          "text-[var(--info)] bg-[var(--info-bg)]",
   HR_LEAD:        "text-[var(--accent)] bg-[var(--accent-dim)]",
-  STANDARD_HR:    "text-[var(--accent)] bg-[var(--accent-dim)]",
-  HIRING_MANAGER: "text-[var(--info)] bg-[var(--info-bg)]",
-  RECRUITER:      "text-[var(--info)] bg-[var(--info-bg)]",
 };
 
 // role_status enum: ACTIVE | DRAFT | CLOSED | CANCELLED (not PUBLISHED)
@@ -113,8 +110,7 @@ function InstitutionDrawer({ instId, onClose }: { instId: string; onClose: () =>
   useEffect(() => {
     setLoading(true);
     apiFetch(adminInstitutionByIdApi(instId)).then((d) => {
-      const typed = d as InstitutionDetail | null;
-      // apiFetch returns an error object (not null) on 401/403.
+      const typed = isApiSuccess(d) ? (d as InstitutionDetail) : null;
       setDetail(typed && "institution" in typed ? typed : null);
       setLoading(false);
     });
@@ -311,10 +307,13 @@ export default function AdminInstitutionsPage() {
     const params = new URLSearchParams({ page: String(page), limit: "20" });
     if (q) params.set("search", q);
     apiFetch(withParams(adminInstitutionsApi, params.toString())).then((res) => {
-      const typed = res as InstitutionsResponse | null;
-      if (typed) {
+      if (isApiSuccess(res)) {
+        const typed = res as InstitutionsResponse;
         setInstitutions(typed.items ?? []);
         setMeta({ total: typed.total ?? 0, page: typed.page ?? 1, limit: typed.limit ?? 20 });
+      } else {
+        setInstitutions([]);
+        setMeta({ total: 0, page: 1, limit: 20 });
       }
       setLoading(false);
     });

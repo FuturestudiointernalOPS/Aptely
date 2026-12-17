@@ -6,13 +6,13 @@ import { AppError } from "@/middleware/error.middleware";
 import { supabaseAdmin } from "@/config/supabase";
 import { env } from "@/config/env";
 import type { SubmitReflectionInput } from "./prep.schema";
-
-// ─── Pure helpers (exported for testing) ─────────────────────────────────────
-
-function extractRoleTitleFromDna(roleDna: Record<string, unknown>): string {
-  const title = roleDna["title"];
-  return (typeof title === "string" && title.length > 0) ? title : "Untitled Role";
-}
+import {
+  buildPrepPrompt,
+  extractPublicRoleContext,
+  isPrepBriefCurrent,
+  resolvePrepLocale,
+  PREP_PROMPT_VERSION,
+} from "./prep.prompt";
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
@@ -51,7 +51,7 @@ export const getPrepBrief = asyncHandler(
 
     if (error) throw new AppError(500, "Failed to fetch prep brief");
 
-    res.status(200).json({ data: data ?? null });
+    res.status(200).json({ data: isPrepBriefCurrent(data, resolvePrepLocale(req.headers)) ? data : null });
   }
 );
 
@@ -88,8 +88,9 @@ export const generatePrepBrief = asyncHandler(
     } | null;
 
     const dna = Array.isArray(rolesAssoc?.role_dna) ? rolesAssoc?.role_dna[0] : rolesAssoc?.role_dna;
-    const roleDna = dna?.full_form_json ?? {};
-    const roleTitle = extractRoleTitleFromDna(roleDna as Record<string, unknown>);
+    const role = extractPublicRoleContext(dna?.full_form_json ?? {});
+    const roleTitle = role.title;
+    const locale = resolvePrepLocale(req.headers);
     const institutionName = rolesAssoc?.institutions?.name ?? "Unknown Company";
 
     // ── Load individual profile + vault data ──────────────────────────────
@@ -104,7 +105,7 @@ export const generatePrepBrief = asyncHandler(
     const workEvidence = evidenceRes.data ?? [];
 
     // ── Build Gemini prompt ────────────────────────────────────────────────
-    const prompt = buildPrepPrompt({ roleTitle, institutionName, roleDna, profile, skillProofs, workEvidence });
+    const prompt = buildPrepPrompt({ role, institutionName, profile, skillProofs, workEvidence, locale });
 
     // ── Call Gemini ────────────────────────────────────────────────────────
     const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
@@ -128,7 +129,7 @@ export const generatePrepBrief = asyncHandler(
     const { data: saved, error: saveErr } = await supabaseAdmin
       .from("prep_briefs")
       .upsert(
-        { individual_profile_id: individualId, application_id: applicationId, role_title: roleTitle, institution_name: institutionName, brief, questions, generated_at: new Date().toISOString() },
+        { individual_profile_id: individualId, application_id: applicationId, role_title: roleTitle, institution_name: institutionName, brief: { ...brief, prompt_version: PREP_PROMPT_VERSION, locale }, questions, generated_at: new Date().toISOString() },
         { onConflict: "individual_profile_id,application_id" }
       )
       .select("*")
@@ -240,48 +241,4 @@ function sanitizePrepBriefResult(raw: PrepBriefResult): { brief: Omit<PrepBriefS
 
 function stripGeminiMarkdown(text: string): string {
   return text.replace(/```json/g, "").replace(/```/g, "").trim();
-}
-
-// ─── Prompt Builder ──────────────────────────────────────────────────────────
-
-function buildPrepPrompt(ctx: {
-  roleTitle: string;
-  institutionName: string;
-  roleDna: Record<string, unknown>;
-  profile: Record<string, unknown>;
-  skillProofs: unknown[];
-  workEvidence: unknown[];
-}): string {
-  return `You are an expert career coach helping a candidate prepare for a job interview.
-
-ROLE: ${ctx.roleTitle} at ${ctx.institutionName}
-
-ROLE DNA (what the company is looking for):
-${JSON.stringify(ctx.roleDna, null, 2).substring(0, 6000)}
-
-CANDIDATE PROFILE:
-${JSON.stringify({ headline: ctx.profile.headline, bio: ctx.profile.bio, skills: ctx.profile.skills, experience: ctx.profile.experience, education: ctx.profile.education, certifications: ctx.profile.certifications, languages: ctx.profile.languages }, null, 2).substring(0, 4000)}
-
-CANDIDATE SKILL PROOFS (verified evidence):
-${JSON.stringify(ctx.skillProofs, null, 2).substring(0, 2000)}
-
-CANDIDATE WORK EVIDENCE:
-${JSON.stringify(ctx.workEvidence, null, 2).substring(0, 2000)}
-
-Generate a personalized interview preparation guide. Return ONLY valid JSON with this exact schema:
-{
-  "overview": "2-3 sentence summary of the role and key success factors",
-  "strengths": ["3-5 specific strengths the candidate has for THIS role"],
-  "gaps": ["2-4 areas the candidate should prepare or study before the interview"],
-  "action_items": ["3-5 concrete preparation steps the candidate should take"],
-  "questions": [
-    {
-      "question": "Likely interview question text",
-      "category": "technical|behavioral|situational|culture",
-      "guidance": "How to approach this question and what to emphasize based on the candidate profile"
-    }
-  ]
-}
-
-Generate 8-10 questions. Focus on the most critical skills and responsibilities from the role DNA. Make guidance specific to this candidate's actual background.`;
 }

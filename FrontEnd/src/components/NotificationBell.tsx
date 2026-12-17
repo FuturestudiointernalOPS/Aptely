@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck, ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import { API, notificationsReadAllApi, notificationReadApi } from "@/lib/routes";
 import { getClientLocale, t } from "@/lib/i18n";
 
@@ -41,9 +41,9 @@ export default function NotificationBell() {
       // apiFetch unwraps the backend's { data, unread_count } envelope down to the
       // notifications array, so unread_count must be recomputed client-side.
       const res = await apiFetch(API.notifications, "HR");
-      const list: Notification[] = Array.isArray(res)
-        ? res
-        : ((res as { data?: Notification[] } | null)?.data ?? []);
+      const list: Notification[] = isApiSuccess(res)
+        ? (Array.isArray(res) ? res : ((res as { data?: Notification[] }).data ?? []))
+        : [];
       setNotifications(list);
       setUnreadCount(list.filter((n) => !n.is_read).length);
     } catch { /* silent */ }

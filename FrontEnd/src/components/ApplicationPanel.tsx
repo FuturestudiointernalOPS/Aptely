@@ -12,7 +12,7 @@ import {
 } from "@/lib/api";
 import { SlideOverDrawer } from "@/components/ui/SlideOverDrawer";
 import Modal from "@/components/ui/Modal";
-import { getClientLocale, t } from "@/lib/i18n";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
 import {
     User,
     ArrowLeft, Share2, MapPin, ExternalLink, FileText,
@@ -402,7 +402,7 @@ export function ApplicationPanel({
         if (result?.offer?.id) {
             setOfferModalOpen(false);
             toast.success(tr("application.detail.offerCreated", "Offer created — redirecting…"));
-            router.push(offerPath(result.offer.id));
+            router.push(localizePath(offerPath(result.offer.id), locale));
         } else {
             toast.error(tr("application.detail.offerCreateError", "Could not create the offer (maybe one already exists for this candidate)."));
         }
@@ -441,7 +441,7 @@ export function ApplicationPanel({
     }
 
     const report = app.aiReport;
-    const isDecisionFinalized = !!decisionState?.ratification || ["FINISHED", "REJECTED", "STOPPED", "HIRED"].includes(app.status);
+    const isDecisionFinalized = !!decisionState?.ratification || ["REJECTED", "STOPPED", "HIRED"].includes(app.status);
     const candidateId = safeRouteId(app.candidateId || app.candidate_id);
     const candidateName = app.candidateName || tr("application.detail.unknownCandidate", "Unknown candidate");
     const roleTitle = app.roleTitle || (app.roles as { title?: string } | undefined)?.title || tr("application.detail.untitledRole", "Role to complete");
@@ -557,8 +557,8 @@ export function ApplicationPanel({
                 </div>
             )}
 
-            {/* AI Report — waiting state */}
-            {!report && activeTab === "pipeline" && app.status !== "REJECTED" && app.status !== "STOPPED" && app.status !== "HIRED" && (
+            {/* AI Report — waiting state (only while analysis is actually running) */}
+            {!report && activeTab === "pipeline" && (app.status === "PENDING" || app.status === "ANALYSING") && (
                 <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-5 animate-fade-in-up delay-300">
                     <div className="flex items-center gap-3 mb-3">
                         <div className="w-8 h-8 rounded-lg bg-cyan-400/15 flex items-center justify-center flex-shrink-0">
@@ -571,6 +571,19 @@ export function ApplicationPanel({
                     <div className="mt-4 h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
                         <div className="h-full w-1/3 rounded-full bg-cyan-400/60 animate-pulse" />
                     </div>
+                </div>
+            )}
+
+            {/* AI Report — unavailable on already processed applications */}
+            {!report && activeTab === "pipeline" && (app.status === "FINISHED" || app.status === "VALIDATED") && (
+                <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-5 animate-fade-in-up delay-300">
+                    <div className="flex items-center gap-3 mb-2">
+                        <div className="w-8 h-8 rounded-lg bg-[var(--bg-raised)] flex items-center justify-center flex-shrink-0">
+                            <Sparkles className="w-4 h-4 text-[var(--text-muted)]" />
+                        </div>
+                        <span className="text-[var(--text-primary)] font-bold">{tr("application.detail.aiReport", "Aptely AI report")}</span>
+                    </div>
+                    <p className="text-[var(--text-muted)] text-sm">{tr("application.detail.aiNotAvailable", "Aucun rapport d'analyse IA disponible pour cette candidature.")}</p>
                 </div>
             )}
 
@@ -630,8 +643,8 @@ export function ApplicationPanel({
             {/* Phase F — Decision Flow */}
             {decisionState && activeTab === "pipeline" && (
                 <div className="space-y-4 animate-fade-in-up" style={{ animationDelay: "350ms" }}>
-                    {/* Recommendation section hidden — linked to offers (DecisionRecommender removed) */}
-                    {decisionState.recommendations.length > 0 && !decisionState.decision && (
+                    {/* DecisionMaker runs directly now that the recommender step was removed during role simplification */}
+                    {!decisionState.decision && !["REJECTED", "STOPPED", "HIRED"].includes(app.status) && (
                         <DecisionMaker
                             applicationId={id}
                             candidateName={candidateName}
@@ -660,7 +673,16 @@ export function ApplicationPanel({
                                 <CheckCircle className="w-5 h-5 text-emerald-400" />
                                 <div>
                                     <p className="text-[var(--text-primary)] font-semibold text-sm">{t(locale, "application.detail.decisionRatified", "Decision Ratified")}</p>
-                                    <p className="text-[var(--text-muted)] text-xs">{t(locale, "application.detail.ratificationStatus", "Status")}: {decisionState.ratification.status}</p>
+                                    <p className="text-[var(--text-muted)] text-xs">
+                                        {t(locale, "application.detail.ratificationStatus", "Status")}:{" "}
+                                        {decisionState.ratification.status === "APPROVED"
+                                            ? tr("decisionRatifier.status.approved", "Approuvée")
+                                            : decisionState.ratification.status === "REQUEST_REVIEW"
+                                                ? tr("decisionRatifier.status.requestReview", "Révision demandée")
+                                                : decisionState.ratification.status === "REJECTED"
+                                                    ? tr("decisionRatifier.status.rejected", "Rejetée")
+                                                    : decisionState.ratification.status}
+                                    </p>
                                 </div>
                             </div>
                             {decisionState.ratification.status === "APPROVED" && decisionState.decision?.action === "ACCEPT" && (
@@ -692,11 +714,19 @@ export function ApplicationPanel({
                                     DECISION_RECOMMENDED: tr("audit.recommended", "Recommendation submitted"),
                                     DECISION_DECIDED: tr("audit.decided", "Decision recorded"),
                                     DECISION_RATIFIED: tr("audit.ratified", "Decision ratified"),
+                                    OFFER_CREATED: tr("audit.offerCreated", "Offre créée"),
+                                    OFFER_SENT: tr("audit.offerSent", "Offre envoyée"),
+                                    OFFER_ACCEPTED: tr("audit.offerAccepted", "Offre acceptée"),
+                                    OFFER_REJECTED: tr("audit.offerRejected", "Offre refusée"),
                                 };
                                 const dotColor: Record<string, string> = {
                                     DECISION_RECOMMENDED: "bg-blue-400",
                                     DECISION_DECIDED: "bg-[var(--accent)]",
                                     DECISION_RATIFIED: "bg-emerald-400",
+                                    OFFER_CREATED: "bg-emerald-400",
+                                    OFFER_SENT: "bg-sky-400",
+                                    OFFER_ACCEPTED: "bg-emerald-500",
+                                    OFFER_REJECTED: "bg-rose-400",
                                 };
                                 const payload = log.payload_json ?? {};
                                 const formattedTs = new Date(log.created_at).toLocaleString(localeTag, {
@@ -718,7 +748,16 @@ export function ApplicationPanel({
                                         )}
                                         {!!(payload as any).action && (
                                             <p className="text-[var(--text-muted)] text-xs mt-0.5">
-                                                {tr("audit.action", "Action")}: <span className="text-[var(--text-primary)] font-medium">{String((payload as any).action)}</span>
+                                                {tr("audit.action", "Action")}:{" "}
+                                                <span className="text-[var(--text-primary)] font-medium">
+                                                    {String((payload as any).action) === "ACCEPT"
+                                                        ? tr("decisionMaker.acceptShort", "Accepter")
+                                                        : String((payload as any).action) === "REJECT"
+                                                            ? tr("decisionMaker.rejectShort", "Rejeter")
+                                                            : String((payload as any).action) === "HOLD"
+                                                                ? tr("decisionMaker.holdShort", "En attente")
+                                                                : String((payload as any).action)}
+                                                </span>
                                             </p>
                                         )}
                                         {!!(payload as any).reason && (
@@ -925,8 +964,17 @@ export function ApplicationPanel({
                     const locObj = fd.location as { city?: string; country?: string } | undefined;
                     const location = [locObj?.city, locObj?.country].filter(Boolean).join(", ") || (ti.location as string) || "—";
                     const availObj = fd.availability as { type?: string; date?: string } | undefined;
-                    const availLabel: Record<string, string> = { IMMEDIATELY: "Immédiatement", IN_1_MONTH: "Dans 1 mois", IN_3_MONTHS: "Dans 3 mois", IN_6_MONTHS: "Dans 6 mois" };
-                    const availability = (availObj?.type ? (availLabel[availObj.type] ?? availObj.type) : null) ?? (ti.availability as string) ?? "—";
+                    const availLabel: Record<string, string> = {
+                        IMMEDIATE: tr("application.candidate.availability.immediate", "Immédiatement"),
+                        IMMEDIATELY: tr("application.candidate.availability.immediate", "Immédiatement"),
+                        IN_1_MONTH: tr("application.candidate.availability.1month", "Dans 1 mois"),
+                        IN_3_MONTHS: tr("application.candidate.availability.3months", "Dans 3 mois"),
+                        IN_6_MONTHS: tr("application.candidate.availability.6months", "Dans 6 mois"),
+                    };
+                    const rawAvail = availObj?.type
+                        ?? (typeof fd.availability === "string" ? fd.availability : undefined)
+                        ?? (ti.availability as string | undefined);
+                    const availability = rawAvail ? (availLabel[rawAvail] ?? rawAvail) : "—";
                     const salary = (fd.salaryExpectation as string) || (ti.salaryExpectation as string) || (ti.salary as string) || "—";
                     const contracts = (fd.contracts as string[] | undefined) ?? (ti.contracts as string[] | undefined) ?? [];
                     const problemSolving = (ts.trustedProblemSolving as string) ?? "";
@@ -974,7 +1022,7 @@ export function ApplicationPanel({
                                         {skills.slice(0, 6).map((cap, i) => (
                                             <div key={i} className="flex items-center justify-between bg-[var(--bg-raised)] rounded-xl px-3 py-2">
                                                 <span className="text-[var(--text-primary)] text-sm font-semibold">{cap.skillName}</span>
-                                                <span className="text-[var(--text-muted)] text-xs">{cap.yearsUsed}y · {cap.ownership}</span>
+                                                <span className="text-[var(--text-muted)] text-xs">{cap.yearsUsed} {tr("common.yearsShort", "y")}{cap.ownership ? ` · ${cap.ownership}` : ""}</span>
                                             </div>
                                         ))}
                                         {skills.length > 6 && <p className="text-[var(--text-muted)] text-xs text-center">+{skills.length - 6} {tr("application.candidate.moreSkills", "more")}</p>}
@@ -1139,10 +1187,12 @@ export function ApplicationPanel({
                             className="flex-1 basis-[22%] sm:basis-auto py-3.5 border border-[var(--border)] text-[var(--text-secondary)] font-semibold rounded-xl hover:bg-[var(--bg-raised)] transition-colors disabled:opacity-50">
                             <StopCircle className="w-4 h-4 inline mr-2" />{tr("application.detail.stop", "Stop")}
                         </button>
-                        <button onClick={() => handleAction("validate")} disabled={acting}
-                            className="basis-full sm:basis-auto sm:flex-2 px-8 py-3.5 bg-[var(--accent)] text-white font-bold rounded-xl hover:opacity-90 transition-all uppercase text-sm tracking-wide disabled:opacity-50">
-                            {tr("application.detail.validate", "Validate application")}
-                        </button>
+                        {app.status !== "VALIDATED" && (
+                            <button onClick={() => handleAction("validate")} disabled={acting}
+                                className="basis-full sm:basis-auto sm:flex-2 px-8 py-3.5 bg-[var(--accent)] text-white font-bold rounded-xl hover:opacity-90 transition-all uppercase text-sm tracking-wide disabled:opacity-50">
+                                {tr("application.detail.validate", "Validate application")}
+                            </button>
+                        )}
                     </>
                 ))}
             </div>

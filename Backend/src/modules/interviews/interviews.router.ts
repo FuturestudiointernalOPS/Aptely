@@ -32,6 +32,7 @@ import {
   notifyInterview,
   notifyInterviewerQuestions,
   updateInterviewNotes,
+  completeInterview,
   getBookingByToken,
   confirmBooking,
   generateInterviewGuide,
@@ -167,6 +168,13 @@ router.post(
  * @access  HR
  */
 router.patch("/:id/notes", validate(updateInterviewNotesSchema), updateInterviewNotes);
+
+/**
+ * @route   PATCH /interviews/:id/complete
+ * @desc    HR marks interview as COMPLETED
+ * @access  HR
+ */
+router.patch("/:id/complete", completeInterview);
 
 /**
  * @route   POST /interviews/:id/guide/generate

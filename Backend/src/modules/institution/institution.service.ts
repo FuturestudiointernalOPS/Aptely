@@ -1,6 +1,11 @@
-import { createAuthenticatedClient } from "@/config/supabase";
+import crypto from "crypto";
+import { createAuthenticatedClient, supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
-import { DEFAULT_PERMISSIONS, expandAliases, roleRank } from "@/middleware/permissions.middleware";
+import {
+  effectiveRoleKey,
+  loadEffectivePermissions,
+  roleRank,
+} from "@/middleware/permissions.middleware";
 import type { AuthenticatedRequest } from "@/middleware/auth.middleware";
 
 export type DB = ReturnType<typeof createAuthenticatedClient>;
@@ -18,6 +23,86 @@ export const DEFAULT_PERSONAL_SETTINGS = {
   workdayStart: "09:00",
   workdayEnd: "18:00",
 };
+
+// ─── Invite token security (hash + expiry) ───────────────────────────────────
+/** Align with invite rotation window — product default. */
+export const INVITE_TTL_DAYS = 30;
+
+export function hashInviteToken(token: string): string {
+  return crypto.createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+export function inviteExpiresAt(from: Date = new Date()): string {
+  return new Date(from.getTime() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/** Fields to persist alongside a newly generated plaintext token. */
+export function inviteTokenPersistFields(token: string): {
+  token: string;
+  token_hash: string;
+  expires_at: string;
+} {
+  return {
+    token,
+    token_hash: hashInviteToken(token),
+    expires_at: inviteExpiresAt(),
+  };
+}
+
+export type ActiveInvitation = {
+  id: string;
+  institution_id: string;
+  token: string;
+  token_hash?: string | null;
+  expires_at?: string | null;
+  role_specialization: string | null;
+  job_position_id: string | null;
+  custom_label: string | null;
+  created_at?: string;
+};
+
+function isInviteExpired(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt) return false; // legacy rows without expiry remain valid until rotated
+  return new Date(expiresAt).getTime() < Date.now();
+}
+
+/**
+ * Resolve an active (non-revoked, non-expired) invitation by plaintext token.
+ * Prefer token_hash lookup; fall back to plaintext token for pre-migration rows.
+ */
+export async function findActiveInvitationByToken(
+  token: string
+): Promise<ActiveInvitation | null> {
+  if (!token) return null;
+  const tokenHash = hashInviteToken(token);
+
+  const { data: byHash } = await supabaseAdmin
+    .from("institution_invitations")
+    .select(
+      "id, institution_id, token, token_hash, expires_at, role_specialization, job_position_id, custom_label, created_at"
+    )
+    .eq("token_hash", tokenHash)
+    .is("revoked_at", null)
+    .maybeSingle();
+
+  if (byHash) {
+    if (isInviteExpired(byHash.expires_at as string | null)) return null;
+    return byHash as ActiveInvitation;
+  }
+
+  const { data: byToken } = await supabaseAdmin
+    .from("institution_invitations")
+    .select(
+      "id, institution_id, token, token_hash, expires_at, role_specialization, job_position_id, custom_label, created_at"
+    )
+    .eq("token", token)
+    .is("revoked_at", null)
+    .maybeSingle();
+
+  if (!byToken) return null;
+  if (isInviteExpired(byToken.expires_at as string | null)) return null;
+  return byToken as ActiveInvitation;
+}
 
 // ─── Membership Helpers ──────────────────────────────────────────────────────
 
@@ -51,7 +136,7 @@ export async function assertManager(userId: string, institutionId: string, db: D
   return status;
 }
 
-// ─── Permission Check ────────────────────────────────────────────────────────
+// ─── Permission Check (thin throw wrapper over shared RBAC resolver) ─────────
 
 export async function checkPermission(
   userId: string,
@@ -59,42 +144,24 @@ export async function checkPermission(
   permission: string,
   db: DB
 ): Promise<void> {
-  const { data: membership } = await db
-    .from("institution_members")
-    .select("status, role_specialization, custom_role_id")
-    .eq("user_id", userId)
-    .eq("institution_id", institutionId)
-    .maybeSingle();
+  const { membership, permissions } = await loadEffectivePermissions(userId, institutionId, db);
 
   if (!membership) {
     throw new AppError(403, "Access denied: not a member of this institution");
   }
 
-  const role = (membership.role_specialization as string | null) ?? (membership.status as string);
+  const role = effectiveRoleKey(membership);
   if (role === "OWNER") return;
 
   if (membership.status === "SUSPENDED" || membership.status === "PENDING") {
     throw new AppError(403, "Access denied: not an active member");
   }
 
-  const customRoleId = membership.custom_role_id as string | null;
-  const lookupRole =
-    role === "CUSTOM" && customRoleId ? customRoleId
-    : role === "ACTIVE" ? "MEMBER"
-    : role;
-
-  const { data: customRows } = await db
-    .from("institution_role_permissions")
-    .select("permission, granted")
-    .eq("institution_id", institutionId)
-    .eq("role", lookupRole);
-
-  const granted: Set<string> = (customRows && customRows.length > 0)
-    ? new Set(customRows.filter((p) => p.granted).map((p) => p.permission as string))
-    : new Set<string>(DEFAULT_PERMISSIONS[role] ?? DEFAULT_PERMISSIONS[lookupRole] ?? []);
-
-  if (!expandAliases(granted).has(permission)) {
-    throw new AppError(403, `Permission denied: your role (${role}) does not have access to "${permission}"`);
+  if (!permissions.includes(permission as (typeof permissions)[number])) {
+    throw new AppError(
+      403,
+      `Permission denied: your role (${role}) does not have access to "${permission}"`
+    );
   }
 }
 
@@ -130,21 +197,14 @@ export async function getEffectiveRole(
   };
 }
 
+// customRoleId / institutionId / db are kept for call-site compatibility: custom roles no
+// longer exist, so the rank only depends on the (normalized) role.
 export async function rankOf(
   role: string,
-  customRoleId: string | null,
-  institutionId: string,
-  db: DB
+  _customRoleId: string | null,
+  _institutionId: string,
+  _db: DB
 ): Promise<number> {
-  if (role === "CUSTOM" && customRoleId) {
-    const { data } = await db
-      .from("institution_custom_roles")
-      .select("rank")
-      .eq("id", customRoleId)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
-    return (data?.rank as number | undefined) ?? roleRank("CUSTOM");
-  }
   return roleRank(role);
 }
 

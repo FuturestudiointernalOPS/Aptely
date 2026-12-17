@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { normalizeRole } from "@/middleware/permissions.middleware";
 import { supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
 import { writeAuditLog, getAuditLogs } from "@/middleware/audit.middleware";
@@ -51,7 +52,8 @@ async function actorRole(userId: string, institutionId: string): Promise<string 
     .eq("user_id", userId)
     .eq("institution_id", institutionId)
     .maybeSingle();
-  return (data?.role_specialization as string | null) ?? (data?.status as string | null) ?? null;
+  const raw = (data?.role_specialization as string | null) ?? (data?.status as string | null) ?? null;
+  return raw ? normalizeRole(raw) : null;
 }
 
 // ─── Helper: assert application belongs to institution ────────────────────────

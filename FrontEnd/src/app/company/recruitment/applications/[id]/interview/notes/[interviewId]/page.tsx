@@ -1,13 +1,14 @@
 "use client";
 import { ROUTES, appInterviewPath, appInterviewReschedulePath } from "@/lib/routes";
 
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, AlertCircle, FileText, Loader, Sparkles, CalendarClock, Video, Users, Mail } from "lucide-react";
+import { ArrowLeft, AlertCircle, FileText, Loader, Sparkles, CalendarClock, Video, Users, Mail, CheckCircle2, Save } from "lucide-react";
 const JitsiEmbed = lazy(() => import("@/components/JitsiEmbed"));
 import { useAuth, useRequireInstitution } from "@/lib/auth";
 import {
+  completeInterview,
   generateDuringInterviewQuestions,
   generateInterviewSummary,
   getApplicationById,
@@ -15,6 +16,7 @@ import {
   getHRMembers,
   getInterviewerQuestionPack,
   getLatestInterviewSummary,
+  updateInterviewNotes,
   type GeneratedQuestion,
   type InterviewSummary,
 } from "@/lib/api";
@@ -63,6 +65,10 @@ export default function InterviewNotesPage() {
   const [generatedQuestions, setGeneratedQuestions] = useState<GeneratedQuestion[]>([]);
   const [hrMemberMap, setHrMemberMap] = useState<Record<string, string>>({});
   const [summary, setSummary] = useState<InterviewSummary | null>(null);
+  const [notesDraft, setNotesDraft] = useState<string>("");
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const autoGenAttemptedRef = useRef<string | null>(null);
 
   const showSuccess = (message: string) => {
     setSuccess(message);
@@ -71,6 +77,7 @@ export default function InterviewNotesPage() {
   const [generatingSummary, setGeneratingSummary] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const load = async () => {
       if (!applicationId || !interviewId) return;
       setLoading(true);
@@ -81,60 +88,114 @@ export default function InterviewNotesPage() {
         const appData = await getApplicationById(applicationId);
         const candidateId = appData?.candidateId || appData?.candidate_id || appData?.profiles?.id;
         if (!candidateId) {
-          setError(tr("interview.notes.error.noCandidate", "Could not find the candidate for this application."));
-          setLoading(false);
+          if (active) {
+            setError(tr("interview.notes.error.noCandidate", "Could not find the candidate for this application."));
+            setLoading(false);
+          }
           return;
         }
 
         const history = await getCandidateInterviewHistory(candidateId);
         const found = history.find((row) => row.id === interviewId);
         if (!found) {
-          setError(tr("interview.notes.error.notFound", "Interview not found in candidate history."));
-          setLoading(false);
+          if (active) {
+            setError(tr("interview.notes.error.notFound", "Interview not found in candidate history."));
+            setLoading(false);
+          }
           return;
         }
 
+        if (!active) return;
         setInterview(found);
+        setNotesDraft(typeof found.notes === "string" ? found.notes : "");
 
         const existingSummary = await getLatestInterviewSummary(interviewId);
-        if (existingSummary) setSummary(existingSummary);
+        if (active && existingSummary) setSummary(existingSummary);
 
         const hrMembers = await getHRMembers();
         const map: Record<string, string> = {};
         hrMembers.forEach((m) => {
           if (m.userId) map[m.userId] = m.fullName || m.email || m.userId;
         });
+        if (!active) return;
         setHrMemberMap(map);
 
         setLoading(false);
+
+        const hasInterviewers = Array.isArray(found.participants) && found.participants.length > 0;
+        if (hasInterviewers && autoGenAttemptedRef.current !== interviewId) {
+          autoGenAttemptedRef.current = interviewId;
+          const firstUserId = found.participants?.[0]?.userId;
+          const existingPack = firstUserId ? await getInterviewerQuestionPack(interviewId, firstUserId) : null;
+          if (active && existingPack && existingPack.duringQuestions.length > 0) {
+            setGeneratedQuestions(existingPack.duringQuestions);
+          } else if (active) {
+            setGeneratingQuestions(true);
+            generateDuringInterviewQuestions(interviewId, { questionsCount: 6, locale }).then(rows => {
+              if (active && rows.length > 0) setGeneratedQuestions(rows);
+              if (active) setGeneratingQuestions(false);
+            }).catch(() => {
+              if (active) setGeneratingQuestions(false);
+            });
+          }
+        }
       } catch (err) {
         console.error("Failed to load interview notes", err);
-        setError(tr("interview.notes.error.load", "Failed to load notes."));
-        setLoading(false);
-      }
-
-      if (interviewId) {
-        setGeneratingQuestions(true);
-        generateDuringInterviewQuestions(interviewId, { questionsCount: 6, locale }).then(rows => {
-          if (rows.length > 0) setGeneratedQuestions(rows);
-          setGeneratingQuestions(false);
-        }).catch(() => {
-          setGeneratingQuestions(false);
-        });
+        if (active) {
+          setError(tr("interview.notes.error.load", "Failed to load notes."));
+          setLoading(false);
+        }
       }
     };
 
     load();
-  }, [applicationId, interviewId, user?.email]);
+    return () => { active = false; };
+  }, [applicationId, interviewId, locale]);
 
   if (!applicationId || !interviewId) {
     return null;
   }
 
-  const legacyNotes = typeof interview?.notes === "string" ? interview.notes.trim() : "";
+  const handleSaveNotes = async () => {
+    if (!interviewId || savingNotes) return;
+    setSavingNotes(true);
+    setError(null);
+    try {
+      const updated = await updateInterviewNotes(interviewId, notesDraft.trim() || null);
+      if (updated) {
+        setInterview((prev: any) => prev ? { ...prev, notes: updated.notes } : prev);
+        showSuccess(tr("interview.notes.notesSaved", "Notes enregistrées."));
+      } else {
+        setError(tr("interview.notes.error.saveNotes", "Impossible d'enregistrer les notes."));
+      }
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const handleCompleteInterview = async () => {
+    if (!interviewId || completing) return;
+    setCompleting(true);
+    setError(null);
+    try {
+      const updated = await completeInterview(interviewId);
+      if (updated) {
+        setInterview((prev: any) => prev ? { ...prev, status: updated.status } : prev);
+        showSuccess(tr("interview.notes.completedSuccess", "Entretien marqué comme terminé."));
+      } else {
+        setError(tr("interview.notes.error.complete", "Impossible de terminer l'entretien."));
+      }
+    } finally {
+      setCompleting(false);
+    }
+  };
 
   const handleGenerateQuestions = async () => {
     if (!interviewId) return;
+    if (!Array.isArray(interview?.participants) || interview.participants.length === 0) {
+      setError(tr("interview.notes.error.noInterviewers", "Assignez au moins un intervieweur avant de générer les questions."));
+      return;
+    }
     setGeneratingQuestions(true);
     setError(null);
     try {
@@ -173,6 +234,16 @@ export default function InterviewNotesPage() {
     NEUTRAL: "bg-yellow-500/20 text-yellow-400",
     NO: "bg-red-500/20 text-red-400",
     STRONG_NO: "bg-red-700/20 text-red-500",
+  };
+
+  const recommendationLabel = (rec: string) => {
+    if (rec === "STRONG_YES") return tr("interview.notes.recommendation.strongYes", "Embauche fortement recommandée");
+    if (rec === "YES") return tr("interview.notes.recommendation.yes", "Recommandé");
+    if (rec === "MIXED") return tr("interview.notes.recommendation.mixed", "Mitigé");
+    if (rec === "NEUTRAL") return tr("interview.notes.recommendation.neutral", "Neutre");
+    if (rec === "NO") return tr("interview.notes.recommendation.no", "Non recommandé");
+    if (rec === "STRONG_NO") return tr("interview.notes.recommendation.strongNo", "Fortement déconseillé");
+    return rec;
   };
 
   return (
@@ -217,16 +288,33 @@ export default function InterviewNotesPage() {
           )}
 
           <div className="bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--accent)]/10 flex items-center justify-center">
-                <FileText className="w-5 h-5 text-[var(--accent)]" />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[var(--accent)]/10 flex items-center justify-center">
+                  <FileText className="w-5 h-5 text-[var(--accent)]" />
+                </div>
+                <div>
+                  <h1 className="text-xl font-bold text-[var(--text-primary)]">
+                    {tr("interview.notes.title", "Interview scorecard")}
+                  </h1>
+                  <p className="text-sm text-[var(--text-muted)]">
+                    {interview?.name
+                      ? (locale === "fr" ? String(interview.name).replace(/^Interview\s+/i, "Entretien ") : interview.name)
+                      : tr("interview.notes.interviewLabel", "Interview")}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="text-xl font-bold text-[var(--text-primary)]">
-                  {tr("interview.notes.title", "Interview scorecard")}
-                </h1>
-                <p className="text-sm text-[var(--text-muted)]">{interview?.name || tr("interview.notes.interviewLabel", "Interview")}</p>
-              </div>
+              {interview && interview.status !== "COMPLETED" && interview.status !== "CANCELLED" && (
+                <button
+                  type="button"
+                  onClick={handleCompleteInterview}
+                  disabled={completing}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold transition-colors disabled:opacity-60"
+                >
+                  {completing ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  {completing ? tr("interview.notes.completing", "Clôture...") : tr("interview.notes.completeInterview", "Terminer l'entretien")}
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -311,14 +399,25 @@ export default function InterviewNotesPage() {
           )}
 
           <div className="bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-3">
-            <h2 className="text-sm font-bold text-[var(--text-primary)]">{tr("interview.notes.textNotes", "Interview notes (text)")}</h2>
-            {legacyNotes ? (
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]/40 p-4 whitespace-pre-wrap text-sm text-[var(--text-secondary)]">
-                {legacyNotes}
-              </div>
-            ) : (
-              <p className="text-sm text-[var(--text-muted)]">{tr("interview.notes.noTextNotes", "No text notes recorded for this interview.")}</p>
-            )}
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">{tr("interview.notes.textNotes", "Interview notes (text)")}</h2>
+              <button
+                type="button"
+                onClick={handleSaveNotes}
+                disabled={savingNotes}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingNotes ? tr("common.saving", "Saving...") : tr("interview.notes.saveNotes", "Enregistrer les notes")}
+              </button>
+            </div>
+            <textarea
+              value={notesDraft}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              rows={4}
+              placeholder={tr("interview.notes.notesPlaceholder", "Saisissez votre compte-rendu ou vos observations d'entretien...")}
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] resize-y"
+            />
           </div>
 
           <div className="bg-[var(--bg-surface)] border border-[var(--border)] p-6 space-y-4">
@@ -397,7 +496,7 @@ export default function InterviewNotesPage() {
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <span className={`rounded-full px-3 py-1 text-xs font-bold ${recommendationColors[summary.recommendation] ?? "bg-[var(--bg-surface)] text-[var(--text-muted)]"}`}>
-                    {summary.recommendation}
+                    {recommendationLabel(summary.recommendation)}
                   </span>
                   <span className="text-[11px] text-[var(--text-muted)]">Aptely AI</span>
                 </div>

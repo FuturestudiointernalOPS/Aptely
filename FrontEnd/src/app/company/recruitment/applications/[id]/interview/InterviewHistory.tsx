@@ -154,10 +154,21 @@ export default function InterviewHistory({
                     <p className="font-bold text-[var(--text-primary)] text-sm">{item.interview.name || tr("interview.common.interview", "Interview")}</p>
                     <div className="flex flex-wrap gap-2">
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${interviewBadge(item.interview.status)}`}>
-                        {item.interview.status}
+                        {item.interview.status === "SCHEDULED" ? tr("interview.history.filterScheduled", "Scheduled")
+                          : item.interview.status === "COMPLETED" ? tr("interview.history.filterCompleted", "Completed")
+                          : item.interview.status === "CANCELLED" ? tr("interview.history.filterCancelled", "Cancelled")
+                          : item.interview.status === "PENDING_CANDIDATE_BOOKING" ? tr("interview.scheduler.status.pendingBooking", "Awaiting booking")
+                          : item.interview.status === "DRAFT" ? tr("interview.scheduler.status.draft", "Draft")
+                          : item.interview.status}
                       </span>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${scorecardBadge(item.myScorecardStatus)}`}>
-                        {tr("interview.history.scorecard", "Scorecard")}: {item.myScorecardStatus === "NONE" ? tr("interview.history.scorecardNone", "NOT FILLED") : item.myScorecardStatus}
+                        {tr("interview.history.scorecard", "Scorecard")}: {
+                          item.myScorecardStatus === "NONE" ? tr("interview.history.scorecardNone", "NOT FILLED")
+                            : item.myScorecardStatus === "DRAFT" ? tr("interview.history.filterDraft", "Draft")
+                            : item.myScorecardStatus === "SUBMITTED" ? tr("interview.history.filterSubmitted", "Submitted")
+                            : item.myScorecardStatus === "ARCHIVED" ? tr("interviewer.scorecard.archived", "Archived")
+                            : item.myScorecardStatus
+                        }
                       </span>
                     </div>
                   </div>

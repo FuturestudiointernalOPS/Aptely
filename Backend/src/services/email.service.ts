@@ -17,26 +17,6 @@ function isPermanentResendAuthError(message: string): boolean {
   );
 }
 
-export type EmailDeliveryMode = "live" | "log-only";
-
-export function getEmailDeliveryStatus(): {
-  mode: EmailDeliveryMode;
-  from: string;
-  hint?: string;
-} {
-  if (env.EMAIL_LOG_ONLY === "true") {
-    return {
-      mode: "log-only",
-      from: `${env.RESEND_FROM_NAME} <${env.RESEND_FROM_EMAIL}>`,
-      hint: "EMAIL_LOG_ONLY=true — emails are logged, not sent via Resend",
-    };
-  }
-  return {
-    mode: "live",
-    from: `${env.RESEND_FROM_NAME} <${env.RESEND_FROM_EMAIL}>`,
-  };
-}
-
 function logEmailDevOnly(to: string, subject: string, text: string): string {
   const id = `log-only-${Date.now()}`;
   process.stderr.write(
@@ -52,12 +32,26 @@ if (env.EMAIL_LOG_ONLY === "true") {
   );
 }
 
-function esc(raw: string): string {
+/** Escape dynamic text for HTML email bodies. Exported for invite/wave callers. */
+export function esc(raw: string): string {
   return raw
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Allow only http(s) URLs in href attributes. */
+export function safeHttpUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.toString();
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -323,24 +317,75 @@ async function sendEmailWithRetry(
 /**
  * Sends an approval email to a candidate WITH RETRY & QUEUE
  */
-function replaceTags(text: string, candidateName: string, roleName: string): string {
+function replaceTags(
+  text: string,
+  candidateName: string,
+  roleName: string,
+  forHtml: boolean
+): string {
+  const name = forHtml ? esc(candidateName) : candidateName;
+  const role = forHtml ? esc(roleName) : roleName;
   return text
-    .replace(/\{\{CANDIDATE_NAME\}\}/gi, candidateName)
-    .replace(/\{\{name\}\}/gi, candidateName)
-    .replace(/\{\{candidate\}\}/gi, candidateName)
-    .replace(/\{\{role\}\}/gi, roleName);
+    .replace(/\{\{CANDIDATE_NAME\}\}/gi, name)
+    .replace(/\{\{name\}\}/gi, name)
+    .replace(/\{\{candidate\}\}/gi, name)
+    .replace(/\{\{role\}\}/gi, role);
+}
+
+export async function sendApplicationReceivedEmail(ctx: {
+  candidateEmail: string;
+  candidateName: string;
+  roleName: string;
+  institutionName: string;
+  locale?: "fr" | "en";
+  dashboardUrl?: string;
+}): Promise<void> {
+  const locale = ctx.locale === "en" ? "en" : "fr";
+  const dash = ctx.dashboardUrl ? safeHttpUrl(ctx.dashboardUrl) : null;
+  const subject =
+    locale === "fr"
+      ? `Candidature reçue — ${ctx.roleName} chez ${ctx.institutionName}`
+      : `Application received — ${ctx.roleName} at ${ctx.institutionName}`;
+  const html =
+    locale === "fr"
+      ? emailWrapper(
+          `<p>Bonjour ${esc(ctx.candidateName)},</p>` +
+            `<p>Nous avons bien reçu votre candidature pour le poste <strong>${esc(ctx.roleName)}</strong> chez <strong>${esc(ctx.institutionName)}</strong>.</p>` +
+            `<p>L'équipe va l'examiner et vous recontactera.</p>` +
+            (dash
+              ? `<p style="margin-top:24px;"><a href="${esc(dash)}" style="color:#FF6B00;">Voir mon espace candidat</a></p>`
+              : "")
+        )
+      : emailWrapper(
+          `<p>Hello ${esc(ctx.candidateName)},</p>` +
+            `<p>We have received your application for <strong>${esc(ctx.roleName)}</strong> at <strong>${esc(ctx.institutionName)}</strong>.</p>` +
+            `<p>The team will review it and get back to you.</p>` +
+            (dash
+              ? `<p style="margin-top:24px;"><a href="${esc(dash)}" style="color:#FF6B00;">Open my candidate space</a></p>`
+              : "")
+        );
+  const text =
+    locale === "fr"
+      ? `Bonjour ${ctx.candidateName},\n\nNous avons bien reçu votre candidature pour ${ctx.roleName} chez ${ctx.institutionName}.\nL'équipe va l'examiner et vous recontactera.${dash ? `\n\nVotre espace : ${dash}` : ""}`
+      : `Hello ${ctx.candidateName},\n\nWe have received your application for ${ctx.roleName} at ${ctx.institutionName}.\nThe team will review it and get back to you.${dash ? `\n\nYour space: ${dash}` : ""}`;
+
+  const result = await sendEmailWithRetry(ctx.candidateEmail, subject, html, text);
+  if (!result.success) {
+    console.warn(`[EMAIL] Application-received email not delivered: ${result.error}`);
+  }
 }
 
 export async function sendApprovalEmail(ctx: CandidateEmailContext): Promise<void> {
   const { candidateEmail, candidateName, roleName, institutionName, customMessage } = ctx;
 
   const processedMessageText = customMessage
-    ? replaceTags(customMessage, candidateName, roleName)
+    ? replaceTags(customMessage, candidateName, roleName, false)
     : "";
-  // Detect if customMessage is already full HTML (from Gemini templates) vs plain text
+  // Detect if customMessage is already full HTML (from Gemini templates) vs plain text.
+  // Dynamic tag values are always escaped; never inject raw names into HTML.
   const isHtml = /<(!DOCTYPE|html|div|p|table|h[1-6])\b/i.test(customMessage || "");
   const processedMessageHtml = isHtml
-    ? processedMessageText  // Gemini template: already HTML, already has wrapper
+    ? replaceTags(customMessage!, candidateName, roleName, true)
     : esc(processedMessageText).replace(/\n/g, "<br>");
 
   const html = isHtml
@@ -375,12 +420,11 @@ export async function sendRejectionEmail(ctx: CandidateEmailContext): Promise<vo
   const { candidateEmail, candidateName, roleName, institutionName, customMessage } = ctx;
 
   const processedMessageText = customMessage
-    ? replaceTags(customMessage, candidateName, roleName)
+    ? replaceTags(customMessage, candidateName, roleName, false)
     : "";
-  // Detect if customMessage is already full HTML (from Gemini templates) vs plain text
   const isHtml = /<(!DOCTYPE|html|div|p|table|h[1-6])\b/i.test(customMessage || "");
   const processedMessageHtml = isHtml
-    ? processedMessageText
+    ? replaceTags(customMessage!, candidateName, roleName, true)
     : esc(processedMessageText).replace(/\n/g, "<br>");
 
   const html = isHtml
@@ -866,16 +910,18 @@ async function processInterviewAutoReminders(): Promise<void> {
         ? `Rappel : votre entretien est dans 2 jours — ${roleTitle} chez ${role.institutions.name}`
         : `Votre entretien commence bientôt — ${roleTitle}`;
 
+    const meetingHref = safeHttpUrl(interview.meeting_link);
+    const instName = role.institutions.name ?? "";
     const html =
       type === "48h"
-        ? `<p>Bonjour ${candidateName},</p>
-         <p>Rappel : votre entretien <strong>${interview.name}</strong> pour le poste <strong>${roleTitle}</strong> chez <strong>${role.institutions.name}</strong> est prévu le <strong>${scheduledDate}</strong>.</p>
-         ${interview.meeting_link ? `<p><a href="${interview.meeting_link}">Rejoindre la réunion</a></p>` : ""}
-         <p>À très bientôt,<br/>L'équipe ${role.institutions.name}</p>`
-        : `<p>Bonjour ${candidateName},</p>
-         <p>Votre entretien <strong>${interview.name}</strong> commence dans environ 2 heures (<strong>${scheduledDate}</strong>).</p>
-         ${interview.meeting_link ? `<p><a href="${interview.meeting_link}">Rejoindre maintenant</a></p>` : ""}
-         <p>Bonne chance !<br/>L'équipe ${role.institutions.name}</p>`;
+        ? `<p>Bonjour ${esc(candidateName)},</p>
+         <p>Rappel : votre entretien <strong>${esc(interview.name)}</strong> pour le poste <strong>${esc(roleTitle)}</strong> chez <strong>${esc(instName)}</strong> est prévu le <strong>${esc(scheduledDate)}</strong>.</p>
+         ${meetingHref ? `<p><a href="${esc(meetingHref)}">Rejoindre la réunion</a></p>` : ""}
+         <p>À très bientôt,<br/>L'équipe ${esc(instName)}</p>`
+        : `<p>Bonjour ${esc(candidateName)},</p>
+         <p>Votre entretien <strong>${esc(interview.name)}</strong> commence dans environ 2 heures (<strong>${esc(scheduledDate)}</strong>).</p>
+         ${meetingHref ? `<p><a href="${esc(meetingHref)}">Rejoindre maintenant</a></p>` : ""}
+         <p>Bonne chance !<br/>L'équipe ${esc(instName)}</p>`;
 
     await supabaseAdmin.from("email_queue").insert({
       recipient: candidate.email,
@@ -933,20 +979,24 @@ export async function sendWaveInviteEmail(ctx: WaveInviteContext): Promise<void>
     bookingCloseAt,
   } = ctx;
 
+  const safeBookingUrl = safeHttpUrl(bookingUrl) ?? "";
+  const deadlineLabel = bookingCloseAt
+    ? new Date(bookingCloseAt).toLocaleDateString("fr-FR")
+    : "";
   const deadlineText = bookingCloseAt
-    ? `<p>La réservation est ouverte jusqu&apos;au <strong>${new Date(bookingCloseAt).toLocaleDateString("fr-FR")}</strong>.</p>`
+    ? `<p>La réservation est ouverte jusqu&apos;au <strong>${esc(deadlineLabel)}</strong>.</p>`
     : "";
 
   const html = emailWrapper(`
-    <p>Bonjour ${candidateName},</p>
-    <p>Vous êtes invité(e) à participer à la prochaine étape du processus de recrutement pour le poste de <strong>${roleTitle}</strong> chez <strong>${institutionName}</strong>.</p>
-    <p>Cette étape s&apos;inscrit dans la vague <strong>${waveName}</strong>. Veuillez choisir un créneau d&apos;entretien en cliquant sur le lien ci-dessous :</p>
+    <p>Bonjour ${esc(candidateName)},</p>
+    <p>Vous êtes invité(e) à participer à la prochaine étape du processus de recrutement pour le poste de <strong>${esc(roleTitle)}</strong> chez <strong>${esc(institutionName)}</strong>.</p>
+    <p>Cette étape s&apos;inscrit dans la vague <strong>${esc(waveName)}</strong>. Veuillez choisir un créneau d&apos;entretien en cliquant sur le lien ci-dessous :</p>
     ${deadlineText}
     <p style="text-align:center;margin:24px 0;">
-      <a href="${bookingUrl}" style="display:inline-block;background-color:#FF6B35;color:#ffffff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">Réserver mon créneau</a>
+      <a href="${esc(safeBookingUrl)}" style="display:inline-block;background-color:#FF6B35;color:#ffffff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">Réserver mon créneau</a>
     </p>
-    <p>Si le lien ne fonctionne pas, copiez-collez cette URL dans votre navigateur :<br><small>${bookingUrl}</small></p>
-    <p>Bonne chance !<br>${institutionName}</p>
+    <p>Si le lien ne fonctionne pas, copiez-collez cette URL dans votre navigateur :<br><small>${esc(safeBookingUrl)}</small></p>
+    <p>Bonne chance !<br>${esc(institutionName)}</p>
   `);
 
   const text = `Bonjour ${candidateName},\n\nVous êtes invité(e) à participer à la prochaine étape du recrutement pour ${roleTitle} chez ${institutionName} (vague : ${waveName}).\n\nRéservez votre créneau ici : ${bookingUrl}${bookingCloseAt ? `\n\nRéservation ouverte jusqu'au ${new Date(bookingCloseAt).toLocaleDateString("fr-FR")}.` : ""}\n\nBonne chance !`;

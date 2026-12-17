@@ -38,6 +38,12 @@ export default function StatusBadge({ status, size = "md" }: Props) {
             text: "text-emerald-400",
             dot: "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.5)]",
         },
+        HIRED: {
+            label: tr("status.hired", "Embauché"),
+            bg: "bg-emerald-400/10 border border-emerald-400/20",
+            text: "text-emerald-400",
+            dot: "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.5)]",
+        },
         REJECTED: {
             label: tr("status.rejected", "Rejeté"),
             bg: "bg-red-400/10 border border-red-400/20",

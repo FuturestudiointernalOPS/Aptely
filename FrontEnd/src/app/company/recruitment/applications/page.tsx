@@ -29,6 +29,7 @@ function formatDate(dateIso: string, locale: string): string {
 function statusBadge(status: string): string {
     switch (status) {
         case "VALIDATED":
+        case "HIRED":
             return "bg-emerald-400/10 text-emerald-400 border border-emerald-400/20";
         case "REJECTED":
             return "bg-rose-400/10 text-rose-400 border border-rose-400/20";
@@ -81,6 +82,7 @@ function ApplicationsPageContent() {
             ANALYSING: "applications.status.analysing",
             FINISHED: "applications.status.finished",
             VALIDATED: "applications.status.validated",
+            HIRED: "applications.status.hired",
             REJECTED: "applications.status.rejected",
             STOPPED: "applications.status.stopped",
         };

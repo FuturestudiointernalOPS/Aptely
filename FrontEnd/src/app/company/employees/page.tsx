@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Users, UserCheck, UserX, Clock, Plus, Search, List, GitBranch } from "lucide-react";
-import { apiFetch } from "@/lib/apiHelper";
-import { API, employeePath, institutionMeDepartmentsApi, withParams } from "@/lib/routes";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
+import { API, ROUTES, employeePath, institutionMeDepartmentsApi, withParams } from "@/lib/routes";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { AccessDenied } from "@/components/AccessDenied";
 import { getClientLocale, t } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspace";
 import { OrgChart } from "./OrgChart";
@@ -52,6 +53,7 @@ export default function HREmployeesPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<EmploymentStatus | "">("");
 
@@ -70,14 +72,15 @@ export default function HREmployeesPage() {
         apiFetch(withParams(API.employees, params.toString()), "HR"),
         apiFetch(institutionMeDepartmentsApi, "HR"),
       ]);
+      setForbidden(Boolean(empRaw && typeof empRaw === "object" && "isPermissionError" in empRaw));
       // Handle both unwrapped (array) and wrapped ({ data, total }) responses
-      if (empRaw) {
+      if (isApiSuccess(empRaw)) {
         const empList = Array.isArray(empRaw) ? empRaw as Employee[] : (empRaw as { data: Employee[]; total: number }).data ?? [];
         const empTotal = Array.isArray(empRaw) ? empList.length : (empRaw as { data: Employee[]; total: number }).total ?? empList.length;
         setEmployees(empList);
         setTotal(empTotal);
       }
-      if (deptRaw) {
+      if (isApiSuccess(deptRaw)) {
         const deptList = Array.isArray(deptRaw) ? deptRaw as Department[] : (deptRaw as { data: Department[] }).data ?? [];
         setDepartments(deptList);
       }
@@ -98,6 +101,8 @@ export default function HREmployeesPage() {
   const activeCount    = employees.filter((e) => e.employment_status === "ACTIVE").length;
   const onLeaveCount   = employees.filter((e) => e.employment_status === "ON_LEAVE").length;
   const terminatedCount = employees.filter((e) => e.employment_status === "TERMINATED").length;
+
+  if (forbidden) return <AccessDenied homeHref={ROUTES.company.dashboard} />;
 
   return (
     <div className="space-y-6">
@@ -212,7 +217,7 @@ export default function HREmployeesPage() {
                   : t(locale, "hr.employees.emptyAll", "Aucun employé enregistré.")}
               </p>
               <p className="text-xs text-[var(--text-muted)] mt-1">
-                {t(locale, "hr.employees.emptyHint", "Les employés apparaissent automatiquement quand une candidature passe au statut HIRED.")}
+                {t(locale, "hr.employees.emptyHint", "Les employés apparaissent automatiquement quand une candidature est embauchée.")}
               </p>
             </div>
           ) : (

@@ -13,6 +13,7 @@ export const createRoleSchema = z.object({
   title: z.string().min(2, "Title must be at least 2 characters").max(150).optional(),
   department_id: z.string().uuid("Invalid department id").optional(),
   hiring_manager_user_id: z.string().uuid("Invalid hiring manager user id").optional(),
+  show_salary_on_public_offer: z.boolean().optional(),
 });
 
 export type CreateRoleInput = z.infer<typeof createRoleSchema>;
@@ -21,6 +22,7 @@ export type CreateRoleInput = z.infer<typeof createRoleSchema>;
 
 export const updateRoleSchema = z.object({
   fullForm: z.record(z.string(), z.unknown()).optional(),
+  show_salary_on_public_offer: z.boolean().optional(),
 });
 
 export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
@@ -37,6 +39,7 @@ export type UpdateRoleStatusInput = z.infer<typeof updateRoleStatusSchema>;
 
 export const updateRoleDnaSchema = z.object({
   fullForm: z.record(z.string(), z.unknown()),
+  show_salary_on_public_offer: z.boolean().optional(),
 });
 
 export type UpdateRoleDnaInput = z.infer<typeof updateRoleDnaSchema>;

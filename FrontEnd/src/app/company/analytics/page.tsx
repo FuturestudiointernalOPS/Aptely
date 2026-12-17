@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Users, TrendingDown, Calendar, Briefcase, Clock } from "lucide-react";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import {
   analyticsHrHeadcountApi,
   analyticsHrTurnoverApi,
@@ -67,17 +67,17 @@ export default function AnalyticsPage() {
   async function load() {
     try {
       const [hc, tv, lv, fn, tth] = await Promise.all([
-        apiFetch(analyticsHrHeadcountApi, "HR") as Promise<HeadcountData | null>,
-        apiFetch(analyticsHrTurnoverApi, "HR") as Promise<TurnoverData | null>,
-        apiFetch(analyticsHrLeaveStatsApi, "HR") as Promise<LeaveData | null>,
-        apiFetch(analyticsPhase2FunnelApi, "HR") as Promise<FunnelData | null>,
-        apiFetch(analyticsPhase2TimeToHireApi, "HR") as Promise<TimeToHireData | null>,
+        apiFetch(analyticsHrHeadcountApi, "HR"),
+        apiFetch(analyticsHrTurnoverApi, "HR"),
+        apiFetch(analyticsHrLeaveStatsApi, "HR"),
+        apiFetch(analyticsPhase2FunnelApi, "HR"),
+        apiFetch(analyticsPhase2TimeToHireApi, "HR"),
       ]);
-      setHeadcount(hc ?? null);
-      setTurnover(tv ?? null);
-      setLeave(lv ?? null);
-      setFunnel(fn ?? null);
-      setTimeToHire(tth ?? null);
+      setHeadcount(isApiSuccess(hc) ? (hc as HeadcountData) : null);
+      setTurnover(isApiSuccess(tv) ? (tv as TurnoverData) : null);
+      setLeave(isApiSuccess(lv) ? (lv as LeaveData) : null);
+      setFunnel(isApiSuccess(fn) ? (fn as FunnelData) : null);
+      setTimeToHire(isApiSuccess(tth) ? (tth as TimeToHireData) : null);
     } finally {
       setLoading(false);
     }

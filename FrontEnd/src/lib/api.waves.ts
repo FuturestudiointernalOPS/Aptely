@@ -1,5 +1,5 @@
-import { apiFetch } from "./apiHelper";
-import { API, mkApiPath, wavesTemplatesApi } from "@/lib/routes";
+import { apiFetch, isApiSuccess } from "./apiHelper";
+import { mkApiPath, wavesTemplatesApi } from "@/lib/routes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -104,7 +104,7 @@ export interface WaveAnalytics {
 
 export async function listWavesForRole(roleId: string): Promise<Wave[]> {
   const res = await apiFetch(mkApiPath(`/waves/role/${roleId}`), "HR", { method: "GET", cache: "no-store" });
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 export async function createWave(payload: {
@@ -121,7 +121,7 @@ export async function createWave(payload: {
   forceAddAllowed?: boolean;
 }): Promise<Wave | null> {
   const res = await apiFetch(mkApiPath("/waves"), "HR", { method: "POST", body: JSON.stringify(payload) });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as Wave) : null;
 }
 
 export async function updateWave(waveId: string, payload: Partial<{
@@ -137,19 +137,19 @@ export async function updateWave(waveId: string, payload: Partial<{
   forceAddAllowed: boolean;
 }>): Promise<Wave | null> {
   const res = await apiFetch(mkApiPath(`/waves/${waveId}`), "HR", { method: "PATCH", body: JSON.stringify(payload) });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as Wave) : null;
 }
 
 export async function deleteWave(waveId: string): Promise<boolean> {
   const res = await apiFetch(mkApiPath(`/waves/${waveId}`), "HR", { method: "DELETE" });
-  return res?.success === true;
+  return isApiSuccess(res) && (res as { success?: boolean })?.success === true;
 }
 
 // ─── Candidates ───────────────────────────────────────────────────────────────
 
 export async function listWaveCandidates(waveId: string): Promise<WaveCandidate[]> {
   const res = await apiFetch(mkApiPath(`/waves/${waveId}/candidates`), "HR", { method: "GET", cache: "no-store" });
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 export async function inviteCandidatesToWave(
@@ -161,7 +161,7 @@ export async function inviteCandidatesToWave(
     method: "POST",
     body: JSON.stringify({ applicationIds, forceAdd: options?.forceAdd ?? false, sendEmail: options?.sendEmail ?? true }),
   });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as { invited: number; skipped: number }) : null;
 }
 
 export async function updateWaveCandidateStatus(
@@ -174,28 +174,28 @@ export async function updateWaveCandidateStatus(
     method: "PATCH",
     body: JSON.stringify({ status, notes }),
   });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as WaveCandidate) : null;
 }
 
 // ─── Analytics ────────────────────────────────────────────────────────────────
 
 export async function getWaveAnalytics(waveId: string): Promise<WaveAnalytics | null> {
   const res = await apiFetch(mkApiPath(`/waves/${waveId}/analytics`), "HR", { method: "GET", cache: "no-store" });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as WaveAnalytics) : null;
 }
 
 // ─── Templates ────────────────────────────────────────────────────────────────
 
 export async function listWaveTemplates(): Promise<WaveTemplate[]> {
   const res = await apiFetch(wavesTemplatesApi, "HR", { method: "GET", cache: "no-store" });
-  return Array.isArray(res) ? res : [];
+  return isApiSuccess(res) && Array.isArray(res) ? res : [];
 }
 
 // ─── Public booking ───────────────────────────────────────────────────────────
 
 export async function getWaveBookingByToken(token: string): Promise<WaveBookingData | null> {
   const res = await apiFetch(mkApiPath(`/waves/booking/${token}`), "none", { method: "GET", cache: "no-store" });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as WaveBookingData) : null;
 }
 
 export async function confirmWaveBooking(token: string, slotId: string): Promise<{
@@ -210,7 +210,14 @@ export async function confirmWaveBooking(token: string, slotId: string): Promise
     method: "POST",
     body: JSON.stringify({ slotId }),
   });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as {
+    success: boolean;
+    bookingId?: string;
+    startsAt?: string;
+    endsAt?: string;
+    meetingProvider?: string;
+    meetingLink?: string | null;
+  }) : null;
 }
 
 // ─── Slot management ─────────────────────────────────────────────────────────
@@ -236,5 +243,5 @@ export async function generateWaveSlots(waveId: string, payload: {
       workingHoursEnd: endH,
     }),
   });
-  return res ?? null;
+  return isApiSuccess(res) ? (res as { count: number }) : null;
 }

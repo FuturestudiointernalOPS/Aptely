@@ -27,7 +27,8 @@ interface OfferApprovalChainProps {
   onChainUpdated?: () => void;
 }
 
-const ROLE_OPTIONS = ["OWNER", "HR_LEAD", "HIRING_MANAGER", "ADMIN"];
+// Approval steps are performed by HR or by the Owner (OWNER and ADMIN are both "Owner").
+const ROLE_OPTIONS = ["HR_LEAD", "OWNER"];
 
 export function OfferApprovalChain({ offerId, offerStatus, onChainUpdated }: OfferApprovalChainProps) {
   const locale = getClientLocale();
@@ -134,9 +135,12 @@ export function OfferApprovalChain({ offerId, offerStatus, onChainUpdated }: Off
           <h2 className="text-base font-display font-bold text-[var(--text-primary)]">
             {tr("approvalChain.title", "Approval Chain")}
             {chain.length > 0 && (
-              <span className="ml-2 text-xs font-normal text-[var(--text-muted)]">
-                ({chain.filter((s) => s.status === "APPROVED").length}/{chain.length} {tr("approvalChain.approved", "approved")})
-              </span>
+              <>
+                {" "}
+                <span className="ml-2 text-xs font-normal text-[var(--text-muted)]">
+                  ({chain.filter((s) => s.status === "APPROVED").length}/{chain.length} {tr("approvalChain.approved", "approved")})
+                </span>
+              </>
             )}
           </h2>
           {allApproved && (
@@ -189,7 +193,7 @@ export function OfferApprovalChain({ offerId, offerStatus, onChainUpdated }: Off
                         className="glass-input flex-1 text-sm"
                       >
                         {ROLE_OPTIONS.map((r) => (
-                          <option key={r} value={r}>{r}</option>
+                          <option key={r} value={r}>{r === "OWNER" ? "Owner" : "RH"}</option>
                         ))}
                       </select>
                       {draftSteps.length > 1 && (
@@ -260,15 +264,19 @@ export function OfferApprovalChain({ offerId, offerStatus, onChainUpdated }: Off
                             <span
                               className={`px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase tracking-wider ${statusColors[step.status]}`}
                             >
-                              {step.status}
+                              {step.status === "APPROVED"
+                                ? tr("approvalChain.status.approved", "Approved")
+                                : step.status === "REJECTED"
+                                  ? tr("approvalChain.status.rejected", "Rejected")
+                                  : tr("approvalChain.status.pending", "Pending")}
                             </span>
-                            <span className="text-xs text-[var(--text-muted)]">{step.required_role}</span>
+                            <span className="text-xs text-[var(--text-muted)]">{step.required_role === "OWNER" || step.required_role === "ADMIN" ? "Owner" : "RH"}</span>
                           </div>
                           {step.profiles && (
                             <p className="text-xs text-[var(--text-muted)] mt-0.5">
                               {tr("approvalChain.by", "by")} {step.profiles.full_name || step.profiles.email}
                               {step.decided_at && (
-                                <> · {new Date(step.decided_at).toLocaleDateString()}</>
+                                <> · {new Date(step.decided_at).toLocaleDateString(locale === "fr" ? "fr-FR" : "en-US")}</>
                               )}
                             </p>
                           )}

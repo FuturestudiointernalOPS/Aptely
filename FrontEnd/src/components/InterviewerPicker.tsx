@@ -20,21 +20,18 @@ interface InterviewerPickerProps {
 
 const ROLE_FILTERS = [
   { key: "ALL", labelKey: "interviewer.picker.filter.all", fallback: "Tous" },
-  { key: "HR", labelKey: "interviewer.picker.filter.hr", fallback: "RH/Admin" },
-  { key: "RECRUITER", labelKey: "interviewer.picker.filter.recruiter", fallback: "Recruteur" },
-  { key: "MANAGER", labelKey: "interviewer.picker.filter.manager", fallback: "Manager" },
+  { key: "OWNER", labelKey: "interviewer.picker.filter.owner", fallback: "Owner" },
+  { key: "HR", labelKey: "interviewer.picker.filter.hr", fallback: "RH" },
 ];
 
-const HR_ROLES = new Set(["OWNER", "ADMIN", "HR_LEAD", "STANDARD_HR"]);
-const RECRUITER_ROLES = new Set(["RECRUITER"]);
-const MANAGER_ROLES = new Set(["HIRING_MANAGER"]);
+// Only two company roles exist: Owner (OWNER + ADMIN) and HR.
+const OWNER_ROLES = new Set(["OWNER", "ADMIN"]);
 
 function matchesFilter(member: InterviewerMember, filter: string): boolean {
   if (filter === "ALL") return true;
   const role = member.roleSpecialization ?? "";
-  if (filter === "HR") return HR_ROLES.has(role);
-  if (filter === "RECRUITER") return RECRUITER_ROLES.has(role);
-  if (filter === "MANAGER") return MANAGER_ROLES.has(role);
+  if (filter === "OWNER") return OWNER_ROLES.has(role);
+  if (filter === "HR") return !OWNER_ROLES.has(role);
   return true;
 }
 
@@ -56,16 +53,12 @@ function initials(m: InterviewerMember): string {
 function roleLabel(m: InterviewerMember, tr: (k: string, f: string) => string): string {
   if (m.roleCustomLabel) return m.roleCustomLabel;  // custom label for ANY role
   const MAP: Record<string, [string, string]> = {
-    OWNER:          ["perm.role.owner", "Propriétaire"],
-    ADMIN:          ["perm.role.admin", "Admin"],
-    HR_LEAD:        ["perm.role.hrLead", "Resp. RH"],
-    STANDARD_HR:    ["perm.role.standardHr", "RH"],
-    HIRING_MANAGER: ["perm.role.hiringManager", "Manager"],
-    RECRUITER:      ["perm.role.recruiter", "Recruteur"],
-    MEMBER:         ["perm.role.member", "Membre"],
+    OWNER:   ["perm.role.owner", "Owner"],
+    ADMIN:   ["perm.role.owner", "Owner"],
+    HR_LEAD: ["perm.role.hr", "RH"],
   };
-  const entry = m.roleSpecialization ? MAP[m.roleSpecialization] : null;
-  return entry ? tr(entry[0], entry[1]) : (m.roleSpecialization || "—");
+  const entry = MAP[m.roleSpecialization ?? "HR_LEAD"] ?? MAP.HR_LEAD;
+  return tr(entry[0], entry[1]);
 }
 
 export default function InterviewerPicker({ members, selectedIds, onToggle }: InterviewerPickerProps) {

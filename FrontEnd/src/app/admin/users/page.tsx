@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { apiFetch } from "@/lib/apiHelper";
+import { apiFetch, isApiSuccess } from "@/lib/apiHelper";
 import {
   adminUsersApi, adminSuspendUserApi, adminDeleteUserApi, adminUserByIdApi, withParams
 } from "@/lib/routes";
@@ -71,8 +71,7 @@ function UserDrawer({ userId, onClose }: { userId: string; onClose: () => void }
   useEffect(() => {
     setLoading(true);
     apiFetch(adminUserByIdApi(userId)).then((d) => {
-      const typed = d as UserDetail | null;
-      // apiFetch returns an error object (not null) on 401/403.
+      const typed = isApiSuccess(d) ? (d as UserDetail) : null;
       setDetail(typed && "profile" in typed ? typed : null);
       setLoading(false);
     });
@@ -288,10 +287,13 @@ export default function AdminUsersPage() {
     if (cat) params.set("role", cat);
     apiFetch(withParams(adminUsersApi, params.toString())).then((res) => {
       if (requestId !== latestRequest.current) return;
-      const typed = res as UsersResponse | null;
-      if (typed) {
+      if (isApiSuccess(res)) {
+        const typed = res as UsersResponse;
         setUsers(typed.items ?? []);
         setMeta({ total: typed.total ?? 0, page: typed.page ?? 1, limit: typed.limit ?? 20 });
+      } else {
+        setUsers([]);
+        setMeta({ total: 0, page: 1, limit: 20 });
       }
       setLoading(false);
     });

@@ -74,6 +74,7 @@ function prettifyLabel(label: string): string {
 
 export default function CandidateApplicationModal({ isOpen, onClose, applicationId }: CandidateApplicationModalProps) {
   const [loading, setLoading] = useState(false);
+  const [hasFetched, setHasFetched] = useState(false);
   const [application, setApplication] = useState<any>(null);
   const [documents, setDocuments] = useState<ApplicationDocument[]>([]);
   const locale = getClientLocale();
@@ -83,6 +84,7 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
 
     let mounted = true;
     setLoading(true);
+    setHasFetched(false);
 
     Promise.all([getApplicationById(applicationId), getApplicationDocuments(applicationId)])
       .then(([app, docs]) => {
@@ -91,7 +93,10 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
         setDocuments(docs);
       })
       .finally(() => {
-        if (mounted) setLoading(false);
+        if (mounted) {
+          setLoading(false);
+          setHasFetched(true);
+        }
       });
 
     return () => {
@@ -101,12 +106,24 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
 
   const snapshot = application?.dna_snapshot || {};
   const identity = snapshot?.talent_identity || {};
-  const foundation = snapshot?.foundation || {};
-  const experiences = Array.isArray(snapshot?.experience) ? snapshot.experience : [];
-  const skills = Array.isArray(snapshot?.skills) ? snapshot.skills : [];
-  const evidence = Array.isArray(snapshot?.evidence) ? snapshot.evidence : [];
-  const workStyle = snapshot?.work_style || {};
-  const motivation = snapshot?.motivation || {};
+  const foundation = snapshot?.foundation || snapshot?.talent_snapshot || {};
+  const experiences = Array.isArray(snapshot?.experience)
+    ? snapshot.experience
+    : Array.isArray(snapshot?.talent_experience)
+      ? snapshot.talent_experience
+      : [];
+  const skills = Array.isArray(snapshot?.skills)
+    ? snapshot.skills
+    : Array.isArray(snapshot?.talent_skills)
+      ? snapshot.talent_skills
+      : [];
+  const evidence = Array.isArray(snapshot?.evidence)
+    ? snapshot.evidence
+    : Array.isArray(snapshot?.talent_evidence)
+      ? snapshot.talent_evidence
+      : [];
+  const workStyle = snapshot?.work_style || snapshot?.talent_style || {};
+  const motivation = snapshot?.motivation || snapshot?.talent_motivation || {};
   const customAnswers = application?.answers || {};
   const workStyleEntries = Object.entries(workStyle || {}).filter(([, value]) => typeof value === "number");
 
@@ -131,7 +148,7 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
       }
     >
       <div className="space-y-5">
-          {loading ? (
+          {loading || (!hasFetched && !application) ? (
             <div className="flex items-center justify-center py-24">
               <Loader2 className="w-8 h-8 animate-spin text-[var(--accent)]" />
             </div>
@@ -159,7 +176,7 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
                     value={
                       (() => {
                         const cvDoc = documents.find((doc) => doc.type === "CV");
-                        const url = cvDoc?.url || application.guest_cv_url || identity?.links?.cv;
+                        const url = cvDoc?.url || application.guest_cv_url || identity?.links?.cv || identity?.links?.cv_path;
                         if (isUrl(url)) return (
                           <a
                             href={url}
@@ -171,6 +188,7 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
                             {t(locale, "candidate.modal.viewCv", "View CV")}
                           </a>
                         );
+                        if (typeof url === "string" && url.trim()) return <span className="text-xs font-medium text-[var(--text-secondary)]">{url}</span>;
                         return <span className="text-[var(--text-muted)] text-xs">{t(locale, "candidate.modal.noCv", "No CV uploaded")}</span>;
                       })()
                     }
@@ -181,7 +199,7 @@ export default function CandidateApplicationModal({ isOpen, onClose, application
               <Section title={t(locale, "candidate.modal.section2", "Section 2 — Foundation")}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <KeyValue label={t(locale, "candidate.modal.primaryRole", "Primary Role")} value={displayValue(foundation?.primaryRole, locale)} />
-                  <KeyValue label={t(locale, "candidate.modal.yearsExp", "Years Experience")} value={displayValue(foundation?.yearsExperience, locale)} />
+                  <KeyValue label={t(locale, "candidate.modal.yearsExp", "Years Experience")} value={displayValue(foundation?.yearsExperience ?? foundation?.yearsExp, locale)} />
                   <KeyValue
                     label={t(locale, "candidate.modal.location", "Location")}
                     value={`${displayValue(foundation?.location?.country, locale)}${foundation?.location?.city ? `, ${foundation.location.city}` : ""}`}

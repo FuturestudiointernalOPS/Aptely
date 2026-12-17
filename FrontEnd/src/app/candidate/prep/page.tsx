@@ -1,13 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BookOpen, Briefcase, Sparkles, ChevronDown, ChevronUp, ThumbsUp, AlertTriangle, Zap, HelpCircle, Loader2, Calendar, Clock, Users, Video } from "lucide-react";
+import { BookOpen, Briefcase, Sparkles, ChevronDown, ChevronUp, ThumbsUp, AlertTriangle, Zap, HelpCircle, Loader2, Calendar, Clock, Users, Video, ExternalLink } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useWorkspace } from "@/lib/workspace";
 import { apiFetch } from "@/lib/apiHelper";
-import { getClientLocale, t } from "@/lib/i18n";
-import { ROUTES, createAuthRedirect, prepBriefApi, myInterviewApi, individualsMyApplicationsApi } from "@/lib/routes";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
+import { ROUTES, createAuthRedirect, prepBriefApi, myInterviewApi, individualsMyApplicationsApi, interviewBookPath } from "@/lib/routes";
 
 interface ApplicationItem {
   id: string;
@@ -23,6 +24,8 @@ interface InterviewBrief {
   timezone: string;
   meeting_provider: string | null;
   meeting_link: string | null;
+  meeting_location?: string | null;
+  booking_token?: string | null;
   interviewers: Array<{ name: string; role: string }>;
 }
 
@@ -168,10 +171,19 @@ export default function PrepPage() {
                   <p className="text-sm font-bold text-[var(--text-primary)] truncate">{app.role.title}</p>
                   <p className="text-xs text-[var(--text-muted)] truncate">{app.role.institution_name ?? "—"}</p>
                   <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
-                    app.status === "VALIDATED" ? "bg-emerald-400/10 text-emerald-400" :
+                    app.status === "VALIDATED" || app.status === "HIRED" ? "bg-emerald-400/10 text-emerald-400" :
                     app.status === "REJECTED"  ? "bg-red-400/10 text-red-400" :
                     "bg-[var(--bg-raised)] text-[var(--text-muted)]"
-                  }`}>{app.status}</span>
+                  }`}>
+                    {({
+                      PENDING:   t(locale, "individual.dashboard.status.pending",   "Pending"),
+                      ANALYSING: t(locale, "individual.dashboard.status.analysing", "Analysing"),
+                      FINISHED:  t(locale, "individual.dashboard.status.finished",  "Finished"),
+                      VALIDATED: t(locale, "individual.dashboard.status.interview", "Interview"),
+                      HIRED:     t(locale, "status.hired", "Embauché"),
+                      REJECTED:  t(locale, "individual.dashboard.status.rejected",  "Rejected"),
+                    } as Record<string, string>)[app.status] ?? app.status}
+                  </span>
                 </button>
               ))
             )}
@@ -190,6 +202,68 @@ export default function PrepPage() {
               <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-4 sm:p-6 md:p-8 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 {t(locale, "individual.prep.loadingBrief", "Loading brief...")}
+              </div>
+            )}
+
+            {selectedId && !loadingBrief && interviewBrief && interviewBrief.status !== "DRAFT" && (
+              <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-400 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" /> {t(locale, "individual.prep.interviewSchedule", "Interview Schedule")}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  {interviewBrief.scheduled_at && (
+                    <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                      <Calendar className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+                      <span>{new Date(interviewBrief.scheduled_at).toLocaleString(locale === "fr" ? "fr-FR" : "en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
+                    </div>
+                  )}
+                  {!interviewBrief.scheduled_at && interviewBrief.status === "PENDING_CANDIDATE_BOOKING" && interviewBrief.booking_token && (
+                    <div className="flex items-center gap-2 col-span-2">
+                      <Link
+                        href={localizePath(interviewBookPath(interviewBrief.booking_token), locale)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        {t(locale, "individual.prep.pickSlot", "Choisir mon créneau")}
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                    <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+                    <span>{interviewBrief.duration_minutes} min · {interviewBrief.timezone}</span>
+                  </div>
+                  {interviewBrief.meeting_link && (
+                    <div className="flex items-center gap-2 col-span-2">
+                      <Video className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
+                      <a href={interviewBrief.meeting_link} target="_blank" rel="noopener noreferrer"
+                        className="text-[var(--accent)] hover:underline text-xs truncate">
+                        {interviewBrief.meeting_provider === "GOOGLE_MEET" ? t(locale, "individual.prep.meetingLink.googleMeet", "Google Meet") : interviewBrief.meeting_provider === "TEAMS" ? t(locale, "individual.prep.meetingLink.teams", "Microsoft Teams") : t(locale, "individual.prep.meetingLink.default", "Meeting link")} →
+                      </a>
+                    </div>
+                  )}
+                </div>
+                {interviewBrief.interviewers.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5" /> {t(locale, "individual.prep.panel", "Panel")}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {interviewBrief.interviewers.map((iv, i) => (
+                        <div key={i} className="flex items-center gap-1.5 text-xs bg-[var(--bg-raised)] border border-[var(--border)] px-2.5 py-1 rounded-lg text-[var(--text-secondary)]">
+                          <span className="font-semibold">{iv.name}</span>
+                          <span className="text-[10px] text-[var(--text-muted)] uppercase">
+                            {iv.role === "MANDATORY"
+                              ? t(locale, "individual.prep.roleMandatory", "Principal")
+                              : iv.role === "SECONDARY"
+                                ? t(locale, "individual.prep.roleSecondary", "Secondaire")
+                                : iv.role}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -241,51 +315,6 @@ export default function PrepPage() {
                     {t(locale, "individual.prep.regenerate", "Regenerate")}
                   </button>
                 </div>
-
-                {/* Interview Briefing */}
-                {interviewBrief && interviewBrief.status !== "DRAFT" && (
-                  <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-4">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-400 flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" /> {t(locale, "individual.prep.interviewSchedule", "Interview Schedule")}
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                      {interviewBrief.scheduled_at && (
-                        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                          <Calendar className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
-                          <span>{new Date(interviewBrief.scheduled_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-                        <Clock className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
-                        <span>{interviewBrief.duration_minutes} min · {interviewBrief.timezone}</span>
-                      </div>
-                      {interviewBrief.meeting_link && (
-                        <div className="flex items-center gap-2 col-span-2">
-                          <Video className="w-3.5 h-3.5 text-[var(--text-muted)] flex-shrink-0" />
-                          <a href={interviewBrief.meeting_link} target="_blank" rel="noopener noreferrer"
-                            className="text-[var(--accent)] hover:underline text-xs truncate">
-                            {interviewBrief.meeting_provider === "GOOGLE_MEET" ? t(locale, "individual.prep.meetingLink.googleMeet", "Google Meet") : interviewBrief.meeting_provider === "TEAMS" ? t(locale, "individual.prep.meetingLink.teams", "Microsoft Teams") : t(locale, "individual.prep.meetingLink.default", "Meeting link")} →
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                    {interviewBrief.interviewers.length > 0 && (
-                      <div className="space-y-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center gap-1">
-                          <Users className="w-3.5 h-3.5" /> {t(locale, "individual.prep.panel", "Panel")}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {interviewBrief.interviewers.map((iv, i) => (
-                            <div key={i} className="flex items-center gap-1.5 text-xs bg-[var(--bg-raised)] border border-[var(--border)] px-2.5 py-1 rounded-lg text-[var(--text-secondary)]">
-                              <span className="font-semibold">{iv.name}</span>
-                              <span className="text-[10px] text-[var(--text-muted)] uppercase">{iv.role}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
 
                 {/* Overview */}
                 <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-xl p-5 space-y-2">

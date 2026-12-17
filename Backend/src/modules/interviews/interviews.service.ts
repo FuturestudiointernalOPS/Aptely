@@ -520,6 +520,7 @@ function buildFallbackSlots(range: { from: string; to: string }, slotMinutes: nu
   }
 
   const slotMs = slotMinutes * 60 * 1000;
+  const minStartMs = Math.max(fromDate.getTime(), Date.now());
   const start = new Date(fromDate);
   start.setHours(9, 0, 0, 0);
 
@@ -530,7 +531,7 @@ function buildFallbackSlots(range: { from: string; to: string }, slotMinutes: nu
     const day = cursor.getDay();
     const hour = cursor.getHours();
 
-    if (day >= 1 && day <= 5 && hour >= 9 && hour < 17) {
+    if (day >= 1 && day <= 5 && hour >= 9 && hour < 17 && cursor.getTime() >= minStartMs) {
       const end = new Date(cursor.getTime() + slotMs);
       if (end <= toDate && end.getHours() <= 18) {
         slots.push({
@@ -1855,6 +1856,53 @@ export async function updateInterviewNotes(
 }
 
 /**
+ * Mark an interview as COMPLETED (post-interview).
+ */
+export async function completeInterview(
+  interviewId: string,
+  hrInstitutionId: string
+): Promise<InterviewDTO> {
+  const existing = await assertInterviewAccessHR(interviewId, hrInstitutionId);
+  if (existing.status === "CANCELLED") {
+    throw new AppError(400, "Cancelled interview cannot be completed");
+  }
+
+  const { data: updated, error } = await supabaseAdmin
+    .from("interviews")
+    .update({
+      status: "COMPLETED",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", interviewId)
+    .select()
+    .single();
+
+  if (error || !updated) {
+    throw new AppError(500, "Failed to complete interview");
+  }
+
+  const { data: participants, error: participantsError } = await supabaseAdmin
+    .from("interview_participants")
+    .select("user_id, profile_text, evaluation_weight, role, weight, confirmed_secondary")
+    .eq("interview_id", interviewId);
+
+  if (participantsError) {
+    throw new AppError(500, "Failed to fetch interview participants");
+  }
+
+  const participantDTOs: InterviewParticipantDTO[] = (participants ?? []).map((p: any) => ({
+    userId: p.user_id,
+    profileText: p.profile_text,
+    evaluationWeight: Number(p.evaluation_weight),
+    role: (p.role ?? "MANDATORY") as "MANDATORY" | "SECONDARY",
+    weight: p.weight ?? null,
+    confirmedSecondary: p.confirmed_secondary ?? false,
+  }));
+
+  return mapInterviewToDTO(updated as InterviewRow, participantDTOs);
+}
+
+/**
  * HR proposes a time window for the candidate to pick a slot.
  * Sets status to PENDING_CANDIDATE_BOOKING and stores the window.
  */
@@ -1870,6 +1918,8 @@ export async function proposeAvailabilityWindow(
     .update({
       availability_window_json: window,
       status: "PENDING_CANDIDATE_BOOKING",
+      scheduled_at: null,
+      updated_at: new Date().toISOString(),
     })
     .eq("id", interviewId);
 
@@ -1939,7 +1989,7 @@ export async function getBookingByToken(
     slots = buildFallbackSlots(range, slotMinutes);
   }
 
-  // Filter by working hours if window specifies them
+  // Filter by working hours if window specifies them (in interview timezone)
   if (slots.length > 0 && (workingHoursStart !== "09:00" || workingHoursEnd !== "18:00")) {
     const [startH, startM] = workingHoursStart.split(":").map(Number);
     const [endH, endM] = workingHoursEnd.split(":").map(Number);
@@ -1947,7 +1997,18 @@ export async function getBookingByToken(
     const endDecimal = endH + endM / 60;
     slots = slots.filter((s) => {
       const d = new Date(s.start);
-      const h = d.getUTCHours() + d.getUTCMinutes() / 60;
+      let h = d.getUTCHours() + d.getUTCMinutes() / 60;
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: timezone,
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: false,
+        }).formatToParts(d);
+        const hr = parseInt(parts.find((p) => p.type === "hour")?.value ?? "0", 10) % 24;
+        const mn = parseInt(parts.find((p) => p.type === "minute")?.value ?? "0", 10);
+        h = hr + mn / 60;
+      } catch { /* fallback UTC */ }
       return h >= startDecimal && h + slotMinutes / 60 <= endDecimal;
     });
   }
@@ -1979,7 +2040,7 @@ export async function confirmBooking(
   // Find interview
   const { data: interview, error: findError } = await supabaseAdmin
     .from("interviews")
-    .select("id, application_id, created_by, role_snapshot, meeting_provider, duration_minutes")
+    .select("id, application_id, created_by, role_snapshot, meeting_provider, meeting_link, meeting_location, duration_minutes")
     .eq("booking_token", bookingToken)
     .in("status", ["DRAFT", "PENDING_CANDIDATE_BOOKING"])
     .single();
@@ -2042,8 +2103,8 @@ export async function confirmBooking(
     };
   }
 
-  let meetingLink: string | null = null;
-  if (interview.meeting_provider === "JITSI") {
+  let meetingLink: string | null = interview.meeting_link ?? null;
+  if (!meetingLink && (interview.meeting_provider === "JITSI" || !interview.meeting_location)) {
     meetingLink = `https://meet.jit.si/aptely-${interview.id.replace(/-/g, "").slice(0, 10)}`;
   }
   // Note: GOOGLE_MEET and TEAMS providers are deprecated (createEvent OAuth support removed)
@@ -2055,7 +2116,7 @@ export async function confirmBooking(
       scheduled_at: requestedSlot.start,
       status: "SCHEDULED",
       meeting_link: meetingLink,
-      meeting_location: null,
+      meeting_location: interview.meeting_location ?? null,
       timezone,
       updated_at: new Date().toISOString(),
     })
@@ -3657,7 +3718,8 @@ export async function getAssignedToMeInterviews(
       id, application_id, name, interview_type, status, scheduled_at, duration_minutes, role_snapshot, created_at,
       applications!inner(
         candidate_id,
-        role_id
+        role_id,
+        profiles!candidate_id(full_name)
       )
     `)
     .in("id", interviewIds)

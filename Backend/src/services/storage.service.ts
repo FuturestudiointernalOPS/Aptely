@@ -17,7 +17,8 @@ export const STORAGE_BUCKETS = {
   CV_STUDIO_FILES: "cv-studio-files",
 } as const;
 
-const PUBLIC_BUCKETS: readonly string[] = [STORAGE_BUCKETS.AVATARS, "logos", "vault-proofs"];
+// vault-proofs stays private: proofs are served via signed URLs (see vault.controller).
+const PUBLIC_BUCKETS: readonly string[] = [STORAGE_BUCKETS.AVATARS, "logos"];
 
 const STORAGE_CONFIG = {
   [STORAGE_BUCKETS.DOCUMENTS]: {
@@ -162,6 +163,28 @@ export interface FileUploadResult {
   mimeType: string;
 }
 
+function assertUploadAllowed(
+  bucketName: string,
+  fileBuffer: Buffer,
+  mimeType: string,
+  filePath: string
+): void {
+  const config = STORAGE_CONFIG[bucketName as keyof typeof STORAGE_CONFIG];
+  if (!config) {
+    throw new AppError(400, `Unknown storage bucket: ${bucketName}`);
+  }
+  if (fileBuffer.length > config.maxSize) {
+    throw new AppError(413, `File exceeds maximum size of ${config.maxSize} bytes`);
+  }
+  if (!config.allowedMimeTypes.includes(mimeType)) {
+    throw new AppError(415, `MIME type not allowed: ${mimeType}`);
+  }
+  const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
+  if (ext && !config.allowedExtensions.includes(ext)) {
+    throw new AppError(415, `File extension not allowed: .${ext}`);
+  }
+}
+
 /**
  * Upload file to Supabase Storage
  */
@@ -171,6 +194,8 @@ export async function uploadFile(
   fileBuffer: Buffer,
   mimeType: string
 ): Promise<FileUploadResult> {
+  assertUploadAllowed(bucketName, fileBuffer, mimeType, filePath);
+
   try {
     const { data, error } = await supabaseAdmin.storage
       .from(bucketName)

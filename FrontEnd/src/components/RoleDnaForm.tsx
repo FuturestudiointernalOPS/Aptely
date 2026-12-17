@@ -162,6 +162,7 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
         salaryCurrency: "EUR",
         salaryMin: "",
         salaryMax: "",
+        showSalaryOnPublicOffer: false,
         availability: "",
         teamSize: "",
         reportingTo: "",
@@ -210,6 +211,7 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                 ...skill,
             }))
             : defaultFormData.skills,
+        showSalaryOnPublicOffer: Boolean(rawData?.showSalaryOnPublicOffer),
     });
 
     const ownershipRatingLabels = [
@@ -356,6 +358,35 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
         }
     };
 
+    const handleSaveDraft = async () => {
+        if (!formData.title?.trim() || formData.title.trim().length < 2) {
+            setSubmissionError(
+                t(
+                    locale,
+                    'roles.validation.draftTitleRequired',
+                    'Veuillez saisir au moins un titre (2 caractères minimum) pour enregistrer le brouillon.'
+                )
+            );
+            const el = document.querySelector('[data-field="title"]');
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.classList.add('ring-2', 'ring-red-500', 'border-red-500');
+                setTimeout(() => el.classList.remove('ring-2', 'ring-red-500', 'border-red-500'), 3000);
+            }
+            return;
+        }
+        setLoading(true);
+        setSubmissionError(null);
+        try {
+            await onSubmit(formData);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : "An error occurred";
+            setSubmissionError(message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const toggleProblem = (id: string) => {
         setFormData((prev: any) => ({
             ...prev,
@@ -381,19 +412,21 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
 
     return (
         <div className="max-w-4xl mx-auto pb-20">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-8 animate-fade-in-up">
-                <div className="flex items-center gap-4">
-                    <Link href={ROUTES.company.recruitment.roles} className="w-10 h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border border-[var(--border)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)]/30 transition-all ">
-                        <AlertCircle className="w-5 h-5 hidden" />
-                        <span className="text-xl">←</span>
-                    </Link>
-                    <div>
-                        <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)]">{t(locale, 'roles.create_role_dna', 'Create Job Post Sheet')}</h1>
-                        <p className="text-[var(--text-muted)] text-sm">{t(locale, 'roles.define_requirements', 'Define the complete job post requirements')}</p>
+            {/* Header — only shown on dedicated create page, not inside edit accordion */}
+            {!isUpdate && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-8 animate-fade-in-up">
+                    <div className="flex items-center gap-4">
+                        <Link href={ROUTES.company.recruitment.roles} className="w-10 h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)] border border-[var(--border)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)]/30 transition-all ">
+                            <AlertCircle className="w-5 h-5 hidden" />
+                            <span className="text-xl">←</span>
+                        </Link>
+                        <div>
+                            <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)]">{t(locale, 'roles.create_role_dna', 'Create Job Post Sheet')}</h1>
+                            <p className="text-[var(--text-muted)] text-sm">{t(locale, 'roles.define_requirements', 'Define the complete job post requirements')}</p>
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
 
             <p className="mb-4 text-xs text-[var(--text-muted)]">
                 <span className="text-red-400 font-bold">*</span> {t(locale, 'roles.required.legend', 'Required fields')}
@@ -467,10 +500,12 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                                 onChange={e => setFormData({ ...formData, type: e.target.value, typeOther: e.target.value === 'other' ? formData.typeOther : '' })}
                             >
                                 <option value="">{t(locale, 'roles.option.selectType', 'Select type')}</option>
+                                <option value="CDI">{t(locale, 'roles.option.type.cdi', 'CDI (permanent)')}</option>
                                 <option value="Full-time">{t(locale, 'roles.option.type.fullTime', 'Full-time')}</option>
                                 <option value="Contract">{t(locale, 'roles.option.type.contract', 'Contract')}</option>
                                 <option value="Freelance">{t(locale, 'roles.option.type.freelance', 'Freelance')}</option>
                                 <option value="Internship">{t(locale, 'roles.option.type.internship', 'Internship')}</option>
+                                <option value="APPRENTICESHIP">{t(locale, 'roles.option.type.apprenticeship', 'Apprenticeship')}</option>
                                 <option value="other">{t(locale, 'roles.option.other', 'Other')}</option>
                             </select>
                             {formData.type === 'other' && (
@@ -1135,6 +1170,22 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                                 />
                             </div>
                             <p className="text-[10px] text-[var(--text-muted)] mt-1">{t(locale, 'roles.salaryHint', 'Gross annual')}</p>
+                            <label className="mt-3 flex items-start gap-2.5 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 rounded border-[var(--border)] text-[var(--accent)] focus:ring-[var(--accent)]/30"
+                                    checked={Boolean(formData.showSalaryOnPublicOffer)}
+                                    onChange={(e) => setFormData({ ...formData, showSalaryOnPublicOffer: e.target.checked })}
+                                />
+                                <span className="text-xs text-[var(--text-secondary)] leading-snug">
+                                    <span className="font-semibold text-[var(--text-primary)]">
+                                        {t(locale, 'roles.showSalaryOnPublicOffer', 'Afficher la fourchette sur l\'offre publique')}
+                                    </span>
+                                    <span className="block text-[10px] text-[var(--text-muted)] mt-0.5">
+                                        {t(locale, 'roles.showSalaryOnPublicOfferHint', 'Si coché, les candidats voient min–max sur le lien de candidature. Sinon, la fourchette reste interne au matching.')}
+                                    </span>
+                                </span>
+                            </label>
                         </div>
                         <div className="space-y-1">
                             <label className="text-xs font-bold text-[var(--text-muted)] uppercase">{t(locale, 'roles.availability', 'Availability')}</label>
@@ -1319,7 +1370,17 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                 </section>
 
                 {/* Footer Nav */}
-                <div className="mt-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end border-t border-[var(--border)] pt-4 sm:pt-8">
+                <div className="mt-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 border-t border-[var(--border)] pt-4 sm:pt-8">
+                    {!isUpdate && (
+                        <button
+                            type="button"
+                            onClick={handleSaveDraft}
+                            disabled={loading}
+                            className="w-full sm:w-auto px-6 py-3 sm:py-4 rounded-2xl border border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text-primary)] font-bold flex items-center justify-center gap-2 hover:border-[var(--accent)]/40 transition-all disabled:opacity-50"
+                        >
+                            {t(locale, 'roles.saveDraft', 'Enregistrer en brouillon')}
+                        </button>
+                    )}
                     <button
                         type="submit"
                         disabled={loading}
@@ -1328,12 +1389,12 @@ export default function RoleDnaForm({ initialData, onSubmit, onCancel, submitLab
                         {loading ? (
                             <>
                                 <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                {submitLabel ? submitLabel : t(locale, 'roles.publishing', 'Publishing...')}
+                                {submitLabel ? submitLabel : t(locale, 'roles.saving', 'Enregistrement...')}
                             </>
                         ) : (
                             <>
                                 <ShieldCheck className="w-5 h-5" />
-                                {submitLabel ? submitLabel : t(locale, 'roles.publishDna', 'Publish Job Post Sheet')}
+                                {submitLabel ? submitLabel : t(locale, 'roles.create.submit', 'Create Job Post Sheet')}
                             </>
                         )}
                     </button>

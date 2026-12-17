@@ -57,7 +57,12 @@ export default function InstitutionAccessStatusPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-display font-bold text-[var(--text-primary)]">{title}</h1>
             <p className="text-sm text-[var(--text-secondary)] mt-2">{description}</p>
-            {reason && <p className="text-xs text-[var(--text-muted)] mt-2">{tr("institution.accessStatus.reason", "Motif")}: {reason}</p>}
+            {reason && (
+              <p className="text-xs text-[var(--text-muted)] mt-2">
+                {tr("institution.accessStatus.reason", "Motif")}:{" "}
+                {tr(`institution.accessStatus.reason.${reason}`, reason)}
+              </p>
+            )}
           </div>
         </div>
 

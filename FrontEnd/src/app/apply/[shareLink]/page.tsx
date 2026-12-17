@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, apiSend } from "@/lib/apiHelper";
 import { useAuth } from "@/lib/auth";
-import { getClientLocale, t } from "@/lib/i18n";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
 import {
   AlertCircle, CheckCircle, Loader2, Briefcase, MapPin, ArrowRight, Plus, Trash2, Building2, Clock, Send, FileText
 } from "lucide-react";
@@ -102,16 +102,32 @@ export default function PublicApplyPage() {
   useEffect(() => {
     if (!gateChecked || !user) return;
     const prefill = async () => {
-      const [me, individual] = await Promise.all([
-        apiFetch(authMeApi, "HR", { method: "GET" }).catch(() => null),
-        apiFetch(individualsMeApi, "HR", { method: "GET" }).catch(() => null),
-      ]);
-      const fullNameFromApi = (me as Record<string, unknown> | null)?.full_name as string | undefined;
+      const me = await apiFetch(authMeApi, "HR", { method: "GET" }).catch(() => null);
+      const meObj = (me as Record<string, unknown> | null) ?? null;
+      // /auth/me does not carry a `role` field; personal/candidate workspace is indicated by no institutionId.
+      const isCandidateWorkspace = meObj
+        ? !meObj.institutionId && !meObj.isSuperAdmin
+        : !user.institutionId && !user.isSuperAdmin;
+      // /individuals/me is restricted to personal workspace accounts — avoid spurious 403 for company previews
+      const individual = isCandidateWorkspace
+        ? await apiFetch(individualsMeApi, "HR", { method: "GET" }).catch(() => null)
+        : null;
+      const fullNameFromApi = (meObj?.fullName as string | undefined) || (meObj?.full_name as string | undefined);
       const fullNameFromAuth = user.fullName;
-      const linkedin = (individual as Record<string, unknown> | null)?.linkedin_url as string | undefined;
-      const headline = (individual as Record<string, unknown> | null)?.headline as string | undefined;
-      const profileLocation = (individual as Record<string, unknown> | null)?.location as string | undefined;
-      const cvUrl = (individual as Record<string, unknown> | null)?.cv_url as string | undefined;
+      const indObj = (individual as Record<string, unknown> | null) ?? null;
+      const linkedin = indObj?.linkedin_url as string | undefined;
+      const headline = indObj?.headline as string | undefined;
+      const profileLocation = indObj?.location as string | undefined;
+      const cvUrl = indObj?.cv_url as string | undefined;
+      const savedSkills = Array.isArray(indObj?.skills)
+        ? (indObj.skills as Array<{ name?: string; level?: string } | string>)
+            .map((s) => (typeof s === "string" ? s : s?.name ?? ""))
+            .filter(Boolean)
+        : [];
+      const savedExperience = Array.isArray(indObj?.experience)
+        ? (indObj.experience as Array<{ title?: string; company?: string; start_date?: string; end_date?: string; current?: boolean; description?: string }>)
+            .filter((e) => e?.company || e?.title)
+        : [];
       const resolvedFullName = fullNameFromApi || fullNameFromAuth;
       if (resolvedFullName || linkedin) {
         setIdentity((prev) => ({
@@ -130,6 +146,33 @@ export default function PublicApplyPage() {
           },
         }));
       }
+      if (savedSkills.length > 0) {
+        setSkills((prev) =>
+          prev.length === 1 && !prev[0].skillName
+            ? savedSkills.map((skillName) => ({
+                skillName,
+                yearsUsed: 0,
+                ownership: "",
+                proofEmail: "",
+                proofDocument: "",
+              }))
+            : prev
+        );
+      }
+      if (savedExperience.length > 0) {
+        setExperiences((prev) =>
+          prev.length === 1 && !prev[0].company && !prev[0].role
+            ? savedExperience.map((e) => ({
+                company: e.company ?? "",
+                role: e.title ?? "",
+                period: [e.start_date, e.current ? "Présent" : e.end_date].filter(Boolean).join(" - "),
+                achievements: e.description ? e.description.split("\n") : [""],
+                proofEmail: "",
+                proofDocument: "",
+              }))
+            : prev
+        );
+      }
       // Pre-fill CV: mark that candidate already has a CV on file
       if (cvUrl && !cvFile) {
         setExistingCvUrl(cvUrl);
@@ -139,7 +182,7 @@ export default function PublicApplyPage() {
   }, [gateChecked, user]);
 
   useEffect(() => {
-    if (!shareLink || !gateChecked) return;
+    if (!shareLink) return;
     const fetchRole = async () => {
       try {
         const roleData = await apiFetch(rolePublicApi(shareLink), "none") as Record<string, unknown> | null;
@@ -166,15 +209,7 @@ export default function PublicApplyPage() {
       }
     };
     fetchRole();
-  }, [shareLink, gateChecked]);
-
-  useEffect(() => {
-    if (!success) return;
-    const timer = setTimeout(() => {
-      router.push(ROUTES.candidate.dashboard);
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [success, router]);
+  }, [shareLink]);
 
   const handleSubmit = async () => {
     setError(null);
@@ -184,6 +219,13 @@ export default function PublicApplyPage() {
     }
     if (!isValidEmail(identity.email)) {
       setError(tr("apply.public.error.emailInvalid", "Veuillez saisir une adresse e-mail valide."));
+      return;
+    }
+    const missingCustomQuestion = roleApplicationForm.find(
+      (q) => q.required && !String(customAnswers[q.label] ?? "").trim()
+    );
+    if (missingCustomQuestion) {
+      setError(tr("apply.public.error.customRequired", "Veuillez répondre à toutes les questions obligatoires."));
       return;
     }
     // Motivation fields are optional (they help matching but can be in CV)
@@ -225,7 +267,6 @@ export default function PublicApplyPage() {
 
     try {
       const apiPath = applicationPublicApi(shareLink as string);
-      console.log("[apply] submitting to:", apiPath, "shareLink:", shareLink);
       await apiSend(apiPath, {
         method: "POST",
         body: formData as unknown as BodyInit,
@@ -280,9 +321,10 @@ export default function PublicApplyPage() {
 
   /* ── Loading / gate states ── */
 
-  // Auth gate must come before loadingRole check — anonymous users never trigger role fetch
-  if (!user && !authLoading) {
-    const redirectPath = applyPath(shareLink);
+  // The offer itself is public; an account is only required once the visitor chooses to apply.
+  if (showForm && !user && !authLoading) {
+    const redirectPath = localizePath(applyPath(shareLink), locale);
+    const institutionName = (role?.institution as { name?: string | null } | null | undefined)?.name;
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-deep)] p-4">
         <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-2xl p-8 max-w-sm w-full text-center space-y-5 shadow-xl">
@@ -292,20 +334,20 @@ export default function PublicApplyPage() {
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)] mb-1">{tr("apply.public.applyTo", "Postuler pour")}</p>
             <h1 className="text-xl font-bold text-[var(--text-primary)]">{role?.title ? String(role.title) : tr("apply.public.thisRole", "ce poste")}</h1>
-            {!!role && 'institutionName' in role && (role as any).institutionName ? (
-              <p className="text-sm text-[var(--text-secondary)] mt-1">{String((role as any).institutionName)}</p>
+            {institutionName ? (
+              <p className="text-sm text-[var(--text-secondary)] mt-1">{institutionName}</p>
             ) : null}
           </div>
           <p className="text-sm text-[var(--text-muted)]">{tr("apply.public.needAccount", "Vous devez avoir un compte pour postuler.")}</p>
           <div className="flex flex-col gap-3">
             <a
-              href={`${ROUTES.register}?redirect=${encodeURIComponent(redirectPath)}`}
+              href={localizePath(`${ROUTES.register}?redirect=${encodeURIComponent(redirectPath)}`, locale)}
               className="w-full py-3 bg-[var(--accent)] text-white font-bold rounded-xl text-sm hover:opacity-90 transition-all text-center block"
             >
               {tr("apply.public.createAccount", "Créer un compte")}
             </a>
             <a
-              href={createAuthRedirect(redirectPath)}
+              href={localizePath(createAuthRedirect(redirectPath), locale)}
               className="w-full py-3 border border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text-primary)] font-semibold rounded-xl text-sm hover:border-[var(--accent)] transition-all text-center block"
             >
               {tr("apply.public.alreadyAccount", "J'ai déjà un compte")}
@@ -316,7 +358,7 @@ export default function PublicApplyPage() {
     );
   }
 
-  if (!gateChecked) {
+  if (showForm && !gateChecked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-deep)]">
         <Loader2 className="w-8 h-8 text-[var(--accent)] animate-spin" />
@@ -365,10 +407,15 @@ export default function PublicApplyPage() {
               <span className="font-semibold text-gray-800">{(role?.institution as { name?: string })?.name}</span>.{" "}
               {tr("apply.public.success.followup", "We will review your profile and get back to you.")}
             </p>
-            <p className="text-xs text-gray-400 mt-3">{tr("apply.public.success.redirecting", "Redirecting to your dashboard…")}</p>
+            <p className="text-xs text-gray-400 mt-3">
+              {tr(
+                "apply.public.success.emailHint",
+                "Un e-mail de confirmation vous a été envoyé. Vous pouvez aussi ouvrir votre espace candidat ci-dessous."
+              )}
+            </p>
           </div>
           <button
-            onClick={() => router.push(ROUTES.candidate.dashboard)}
+            onClick={() => router.push(localizePath(ROUTES.candidate.dashboard, locale))}
             className="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-4 rounded-xl transition-colors"
           >
             {tr("apply.public.goToDashboard", "Go to my dashboard")}
@@ -383,31 +430,47 @@ export default function PublicApplyPage() {
     const institution = role?.institution as { name?: string; logo_url?: string } | undefined;
     const roleLocation = (role?.location as string) || "";
     const roleType = (role?.type as string) || "";
-    const roleDescription = (role?.description as string) || (role?.full_form_json as any)?.mission90Day || "";
+    const roleDescription = (role?.description as string) || "";
     const roleDepartment = (role?.department as string) || "";
-    const roleSuccess6 = (role?.full_form_json as any)?.success6Month || "";
-    // The role form saves its empty default rows too: keep only named skills, otherwise
-    // the "required skills" section renders blank pills.
-    const roleSkills = (((role?.full_form_json as any)?.skills || []) as any[]).filter((s: any) =>
-      String(typeof s === "string" ? s : s?.name ?? "").trim().length > 0,
-    );
-    const roleSalary = (role?.full_form_json as any)?.salaryMin && (role?.full_form_json as any)?.salaryMax 
-      ? `${(role?.full_form_json as any).salaryMin} - ${(role?.full_form_json as any).salaryMax} ${(role?.full_form_json as any).salaryCurrency || 'EUR'}` 
-      : "";
-    const roleRemote = (role?.full_form_json as any)?.remotePolicy || "";
-    const roleTeamSize = (role?.full_form_json as any)?.teamSize || "";
-    const roleReportsTo = (role?.full_form_json as any)?.reportsTo || "";
+    const roleSuccess6 = (role?.success_6_months as string) || "";
+    const roleSkills = (Array.isArray(role?.skills) ? role.skills : []) as Array<{ name?: string; importance?: string | null }>;
+    const salaryRange = role?.salary_range as { min?: string; max?: string; currency?: string } | undefined;
+    const roleSalary =
+      salaryRange?.min && salaryRange?.max
+        ? `${salaryRange.min} – ${salaryRange.max} ${salaryRange.currency || "EUR"}`
+        : "";
+    const roleRemoteRaw = (role?.work_mode as string) || "";
+    const roleTeamSize = (role?.team_size as string) || "";
+    const roleReportsTo = (role?.reporting_to as string) || "";
 
-    const typeLabel = (t: string) => {
+    const typeLabel = (val: string) => {
       const map: Record<string, string> = {
         FULL_TIME: tr("apply.public.type.fullTime", "Temps plein"),
+        "Full-time": tr("apply.public.type.fullTime", "Temps plein"),
         PART_TIME: tr("apply.public.type.partTime", "Temps partiel"),
+        "Part-time": tr("apply.public.type.partTime", "Temps partiel"),
         FREELANCE: tr("apply.public.type.freelance", "Freelance"),
-        CONTRACT: tr("apply.public.type.contract", "CDD"),
+        Freelance: tr("apply.public.type.freelance", "Freelance"),
+        CONTRACT: tr("apply.public.type.contract", "Contrat"),
+        Contract: tr("apply.public.type.contract", "Contrat"),
         INTERNSHIP: tr("apply.public.type.internship", "Stage"),
+        Internship: tr("apply.public.type.internship", "Stage"),
+        CDI: tr("apply.public.type.cdi", "CDI"),
+        APPRENTICESHIP: tr("apply.public.type.apprenticeship", "Alternance"),
+        "Trial-to-hire": tr("discover.type.Trial-to-hire", "Essai avant embauche"),
       };
-      return map[t] || t;
+      return map[val] || val;
     };
+
+    const workModeLabel = (val: string) => {
+      const map: Record<string, string> = {
+        Remote: tr("roles.option.remote", "Télétravail"),
+        "Hybrid (1-2 days/wk)": tr("roles.option.hybrid", "Hybride (1-2 j/sem.)"),
+        "Onsite Required": tr("roles.option.onsite", "Présentiel obligatoire"),
+      };
+      return map[val] || val;
+    };
+    const roleRemote = roleRemoteRaw ? workModeLabel(roleRemoteRaw) : "";
 
     return (
       <div className="min-h-screen bg-[var(--bg-deep)] flex flex-col items-center py-12 px-4 sm:px-6 lg:px-8">
@@ -496,10 +559,10 @@ export default function PublicApplyPage() {
                   {tr("apply.public.skills", "Compétences requises")}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {(roleSkills as any[]).map((s: any, i: number) => (
+                  {roleSkills.map((s, i) => (
                     <span key={i} className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-dim)] px-3 py-1 text-xs font-medium text-[var(--accent)]">
-                      {typeof s === 'string' ? s : s.name}
-                      {s.importance === 'Essentiel' && ' ⭐'}
+                      {s.name}
+                      {(s.importance === "Essentiel" || s.importance === "Core") && " ⭐"}
                     </span>
                   ))}
                 </div>
@@ -555,16 +618,27 @@ export default function PublicApplyPage() {
               </ul>
             </div>
 
-            {/* Apply Button */}
+            {/* Apply Button — or closed notice when the role end date has passed */}
             <div className="pt-4">
-              <button
-                type="button"
-                onClick={() => setShowForm(true)}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-8 py-3.5 text-base font-bold text-white hover:opacity-90 transition-all shadow-sm"
-              >
-                <Send className="w-5 h-5" />
-                {tr("apply.public.applyNow", "Postuler pour ce poste")}
-              </button>
+              {role.is_open_for_applications === false ? (
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4">
+                  <p className="font-semibold text-[var(--text)]">
+                    {tr("apply.public.closed.title", "Candidatures closes")}
+                  </p>
+                  <p className="text-sm text-[var(--text-muted)] mt-1">
+                    {tr("apply.public.closed.description", "Cette offre n'accepte plus de candidatures.")}
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowForm(true)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-8 py-3.5 text-base font-bold text-white hover:opacity-90 transition-all shadow-sm"
+                >
+                  <Send className="w-5 h-5" />
+                  {tr("apply.public.applyNow", "Postuler pour ce poste")}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -666,7 +740,7 @@ export default function PublicApplyPage() {
                     </a>
                   </div>
                 )}
-                <input type="file" ref={fileInputRef} accept=".pdf,.doc,.docx" onChange={e => setCvFile(e.target.files?.[0] ?? null)} className="block w-full text-gray-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:font-semibold file:bg-orange-50 file:text-orange-600 hover:file:bg-orange-100 cursor-pointer text-sm" required={!existingCvUrl} />
+                <input type="file" ref={fileInputRef} accept=".pdf,.doc,.docx" onChange={e => { setCvFile(e.target.files?.[0] ?? null); setError(null); }} className="block w-full text-gray-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-lg file:border-0 file:font-semibold file:bg-orange-50 file:text-orange-600 hover:file:bg-orange-100 cursor-pointer text-sm" required={!existingCvUrl} />
                 {cvFile && (
                   <div className="mt-2 space-y-1">
                     <p className="text-sm text-emerald-600 flex items-center gap-1">

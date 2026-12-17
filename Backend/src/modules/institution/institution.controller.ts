@@ -3,7 +3,7 @@ import { Response } from "express";
 import { supabaseAdmin } from "@/config/supabase";
 import { env } from "@/config/env";
 import { buildLogoPath } from "@/services/storage.service";
-import { sendEmailDirect } from "@/services/email.service";
+import { sendEmailDirect, esc } from "@/services/email.service";
 import { AppError } from "@/middleware/error.middleware";
 import { asyncHandler } from "@/utils/helpers";
 import { retryWithBackoff } from "@/utils/retry";
@@ -13,7 +13,12 @@ import {
   ALL_PERMISSIONS,
   DEFAULT_PERMISSIONS,
   expandAliases,
+  effectiveRoleKey,
+  loadEffectivePermissions,
+  normalizeRole,
+  resolvePersona,
   roleRank,
+  type InstitutionPersona,
 } from "@/middleware/permissions.middleware";
 import {
   getMembershipStatus,
@@ -25,6 +30,8 @@ import {
   rankOf,
   assertRankAuthority,
   resolveInstitutionId,
+  findActiveInvitationByToken,
+  inviteTokenPersistFields,
   DEFAULT_PERSONAL_SETTINGS,
 } from "./institution.service";
 export { checkPermission } from "./institution.service";
@@ -66,7 +73,7 @@ async function rotateInviteIfStale(invite: InviteRow, institutionId: string, cre
     .from("institution_invitations")
     .insert({
       institution_id: institutionId,
-      token: newToken,
+      ...inviteTokenPersistFields(newToken),
       created_by: createdBy,
       role_specialization: invite.role_specialization ?? null,
       job_position_id: invite.job_position_id ?? null,
@@ -99,7 +106,7 @@ async function linkProfileIfUnbound(userId: string, institutionId: string): Prom
 
 // Built-in roles an invite may carry. OWNER is only obtainable through
 // transfer-ownership; CUSTOM needs a custom role id, which invites don't carry.
-const INVITABLE_ROLES = ["ADMIN", "HR_LEAD", "STANDARD_HR", "HIRING_MANAGER", "RECRUITER", "MEMBER"];
+const INVITABLE_ROLES = ["ADMIN", "HR_LEAD"];
 
 /**
  * An invite grants its role to whoever opens it, so creating (or regenerating) a
@@ -246,13 +253,8 @@ export const createInstitution = asyncHandler(
 export const joinInstitution = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const userId = req.user!.id;
-
-    if (req.user!.institutionId) {
-      throw new AppError(
-        409,
-        "You are already linked to an institution. Leave it first before joining another."
-      );
-    }
+    // Multi-institution: memberships are multi-row. Only block if already a member
+    // of *this* institution (checked below) — never because of another workspace.
 
     const body = req.body as JoinInstitutionInput;
 
@@ -449,8 +451,14 @@ export const getMembers = asyncHandler(
       .in("id", userIds);
     const profileMap = Object.fromEntries((profiles ?? []).map((p) => [p.id, p]));
 
+    // Legacy roles are folded into Owner / HR for the client.
     let filtered = (data ?? []).map((member) => ({
       ...member,
+      role_specialization: normalizeRole(
+        (member.role_specialization as string | null) ?? (member.status as string)
+      ),
+      role_custom_label: null,
+      custom_role_id: null,
       profiles: profileMap[member.user_id] ?? null,
     }));
 
@@ -635,12 +643,42 @@ export const handleJoinRequest = asyncHandler(
       // Pending rows carry no role; give the canonical MEMBER role like invite joins do.
       const { error: updateMemberError } = await supabaseAdmin
         .from("institution_members")
-        .update({ status: "ACTIVE", role_specialization: "MEMBER" })
+        .update({ status: "ACTIVE", role_specialization: "HR_LEAD" })
         .eq("id", joinReq.id);
 
       if (updateMemberError) throw new AppError(500, "Failed to add user to institution members");
 
       clearAuthCache(targetUserId);
+
+      // Approval email (best-effort — do not fail the accept if delivery fails).
+      try {
+        const [{ data: profile }, { data: institution }] = await Promise.all([
+          supabaseAdmin.from("profiles").select("email, full_name").eq("id", targetUserId).maybeSingle(),
+          supabaseAdmin.from("institutions").select("name").eq("id", institutionId).maybeSingle(),
+        ]);
+        const to = profile?.email as string | undefined;
+        if (to) {
+          const orgName = (institution?.name as string | undefined) || "l'institution";
+          const subject = `Votre demande pour rejoindre ${orgName} a été acceptée`;
+          const html = `
+            <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#111;">
+              <h2 style="margin:0 0 12px;">Bienvenue sur Aptely</h2>
+              <p style="line-height:1.6;color:#374151;">
+                Votre demande pour rejoindre <strong>${orgName}</strong> a été acceptée.
+                Connectez-vous pour accéder à l'espace entreprise.
+              </p>
+              <p style="margin-top:24px;"><a href="${env.FRONTEND_URL}/login" style="color:#FF6B00;">Se connecter</a></p>
+            </div>`;
+          const text = `Votre demande pour rejoindre ${orgName} a été acceptée. Connectez-vous : ${env.FRONTEND_URL}/login`;
+          const delivered = await sendEmailDirect(to, subject, html, text);
+          if (!delivered.success) {
+            console.error("[JOIN-REQUEST] Failed to send approval email:", delivered.error);
+          }
+        }
+      } catch (err) {
+        console.error("[JOIN-REQUEST] Approval email error:", err);
+      }
+
       res.status(200).json({ message: "Join request accepted" });
     } else if (action === "REJECT") {
       const { error: deleteError } = await supabaseAdmin
@@ -891,8 +929,7 @@ export const joinInstitutionBySearch = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const userId = req.user!.id;
     const param = String(req.params.institutionId ?? "");
-
-    if (req.user!.institutionId) throw new AppError(400, "User already has an institution");
+    // Multi-institution: allow join-request even if the user already belongs elsewhere.
 
     // `param` may be an institution UUID (search-by-id flow) OR an invitation
     // token/code entered manually. Resolve invite tokens to their institution.
@@ -900,16 +937,11 @@ export const joinInstitutionBySearch = asyncHandler(
     const isUuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(param);
     if (!isUuid) {
-      const { data: invite } = await supabaseAdmin
-        .from("institution_invitations")
-        .select("institution_id")
-        .eq("token", param)
-        .is("revoked_at", null)
-        .maybeSingle();
+      const invite = await findActiveInvitationByToken(param);
       if (!invite?.institution_id) {
         throw new AppError(404, "Invalid or revoked invite code");
       }
-      institutionId = invite.institution_id as string;
+      institutionId = invite.institution_id;
     }
 
     const { data: institution, error: instError } = await supabaseAdmin
@@ -920,15 +952,20 @@ export const joinInstitutionBySearch = asyncHandler(
 
     if (instError || !institution) throw new AppError(404, "Institution not found");
 
-    const { data: existingRequest } = await supabaseAdmin
+    const { data: existingMembership } = await supabaseAdmin
       .from("institution_members")
-      .select("id")
+      .select("id, status")
       .eq("user_id", userId)
       .eq("institution_id", institutionId)
-      .eq("status", "PENDING");
+      .maybeSingle();
 
-    if (existingRequest && existingRequest.length > 0) {
-      throw new AppError(400, "You already have a pending request for this institution");
+    if (existingMembership) {
+      if (existingMembership.status === "PENDING") {
+        throw new AppError(400, "You already have a pending request for this institution");
+      }
+      if (["ACTIVE", "OWNER", "ADMIN"].includes(existingMembership.status)) {
+        throw new AppError(409, "You are already a member of this institution");
+      }
     }
 
     const { data: joinRequest, error: createError } = await supabaseAdmin
@@ -1048,7 +1085,7 @@ export const createInviteLink = asyncHandler(
         .from("institution_invitations")
         .insert({
           institution_id: user.institutionId,
-          token,
+          ...inviteTokenPersistFields(token),
           created_by: user.id,
           role_specialization: roleSpecialization ?? null,
           job_position_id: jobPositionId ?? null,
@@ -1068,25 +1105,29 @@ export const createInviteLink = asyncHandler(
     if (recipientEmail) {
       try {
         const subject = `Vous êtes invité à rejoindre ${institution.name} sur Aptely`;
+        const instName = esc(institution.name ?? "");
+        const safeCode = esc(inviteCode);
+        const safeInviteUrl = esc(inviteUrl);
+        const registerHref = esc(`${env.FRONTEND_URL}/register?token=${encodeURIComponent(existing.token)}`);
         const html = `
             <div style="background:#0f1117;padding:32px 0;font-family:sans-serif;">
               <div style="max-width:520px;margin:0 auto;background:#1a1d2e;border-radius:12px;padding:40px;color:#f0f0f0;">
                 <div style="text-align:center;margin-bottom:28px;">
                   <span style="font-size:28px;font-weight:900;letter-spacing:-1px;color:#FF6B00;">Aptely</span>
                 </div>
-                <h2 style="font-size:20px;font-weight:700;margin:0 0 12px;color:#ffffff;">Vous êtes invité à rejoindre ${institution.name}</h2>
+                <h2 style="font-size:20px;font-weight:700;margin:0 0 12px;color:#ffffff;">Vous êtes invité à rejoindre ${instName}</h2>
                 <p style="color:#9ca3af;font-size:14px;line-height:1.6;margin:0 0 12px;">
-                  Utilisez ce code pour rejoindre <strong style="color:#ffffff;">${institution.name}</strong> sur Aptely :
+                  Utilisez ce code pour rejoindre <strong style="color:#ffffff;">${instName}</strong> sur Aptely :
                 </p>
                 <div style="text-align:center;margin:16px 0 24px;">
-                  <span style="display:inline-block;background:#1a1d2e;border:2px dashed #FF6B00;color:#FF6B00;padding:16px 28px;border-radius:8px;font-size:24px;font-weight:900;letter-spacing:6px;font-family:monospace;">${inviteCode}</span>
+                  <span style="display:inline-block;background:#1a1d2e;border:2px dashed #FF6B00;color:#FF6B00;padding:16px 28px;border-radius:8px;font-size:24px;font-weight:900;letter-spacing:6px;font-family:monospace;">${safeCode}</span>
                 </div>
                 <div style="text-align:center;margin:28px 0;">
-                  <a href="${env.FRONTEND_URL}/register?token=${existing.token}" style="display:inline-block;background:#FF6B00;color:#ffffff;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">
+                  <a href="${registerHref}" style="display:inline-block;background:#FF6B00;color:#ffffff;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:700;font-size:15px;">
                     Rejoindre l'institution
                   </a>
                 </div>
-                <p style="color:#6b7280;font-size:12px;margin:24px 0 0;">Ou copiez ce lien : ${inviteUrl}</p>
+                <p style="color:#6b7280;font-size:12px;margin:24px 0 0;">Ou copiez ce lien : ${safeInviteUrl}</p>
                 <p style="color:#6b7280;font-size:12px;margin:8px 0 0;">Si vous n'attendiez pas cette invitation, ignorez cet email.</p>
               </div>
             </div>
@@ -1148,7 +1189,7 @@ export const getInviteLinks = asyncHandler(
     // Équipe page and the code sent by email. Role-scoped invites are targeted, not shown here.
     const { data, error } = await supabaseAdmin
       .from("institution_invitations")
-      .select("id, token, created_by, created_at, revoked_at, role_specialization, job_position_id, custom_label")
+      .select("id, token, created_by, created_at, expires_at, revoked_at, role_specialization, job_position_id, custom_label")
       .eq("institution_id", user.institutionId)
       .is("revoked_at", null)
       .is("role_specialization", null)
@@ -1165,13 +1206,13 @@ export const getInviteLinks = asyncHandler(
       ? await rotateInviteIfStale(rows[0] as InviteRow, user.institutionId, rows[0].created_by ?? user.id)
       : null;
 
+    // Never return stored plaintext tokens on list — create/regenerate return once.
     const invites = rows.map((inv, i) => {
       const row = i === 0 && canonical ? canonical : inv;
       return {
         id: row.id,
-        token: row.token,
-        inviteUrl: `${env.FRONTEND_URL}/join/${row.token}`,
         createdAt: row.created_at,
+        expiresAt: (row as { expires_at?: string | null }).expires_at ?? null,
       };
     });
 
@@ -1234,7 +1275,7 @@ export const regenerateInvite = asyncHandler(
       .from("institution_invitations")
       .insert({
         institution_id: user.institutionId,
-        token: newToken,
+        ...inviteTokenPersistFields(newToken),
         created_by: user.id,
         role_specialization: existing.role_specialization ?? null,
         job_position_id: existing.job_position_id ?? null,
@@ -1264,44 +1305,37 @@ export const regenerateInvite = asyncHandler(
 
 export const getInviteInfo = asyncHandler(
   async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const { token } = _req.params;
+    const token = String(_req.params.token ?? "");
 
-    const { data, error } = await supabaseAdmin
-      .from("institution_invitations")
-      .select(
-        "id, institution_id, role_specialization, job_position_id, custom_label, institutions(name, logo_url)"
-      )
-      .eq("token", token)
-      .is("revoked_at", null)
+    const invite = await findActiveInvitationByToken(token);
+    if (!invite) throw new AppError(404, "Invalid or revoked invite link");
+
+    const { data: institution } = await supabaseAdmin
+      .from("institutions")
+      .select("name, logo_url")
+      .eq("id", invite.institution_id)
       .maybeSingle();
-
-    if (error || !data) throw new AppError(404, "Invalid or revoked invite link");
-
-    const inst = Array.isArray(data.institutions)
-      ? data.institutions[0]
-      : (data.institutions as any);
-    const inviteData = data as any;
 
     // Resolve job position title if present
     let jobPositionTitle: string | null = null;
-    if (inviteData.job_position_id) {
+    if (invite.job_position_id) {
       const { data: jp } = await supabaseAdmin
         .from("job_positions")
         .select("title")
-        .eq("id", inviteData.job_position_id)
+        .eq("id", invite.job_position_id)
         .maybeSingle();
       jobPositionTitle = jp?.title ?? null;
     }
 
     res.status(200).json({
       data: {
-        institutionId: data.institution_id,
-        institutionName: inst?.name || "Unknown",
-        logoUrl: inst?.logo_url || null,
-        roleSpecialization: inviteData.role_specialization ?? null,
-        jobPositionId: inviteData.job_position_id ?? null,
+        institutionId: invite.institution_id,
+        institutionName: institution?.name || "Unknown",
+        logoUrl: institution?.logo_url || null,
+        roleSpecialization: invite.role_specialization ?? null,
+        jobPositionId: invite.job_position_id ?? null,
         jobPositionTitle,
-        customLabel: inviteData.custom_label ?? null,
+        customLabel: invite.custom_label ?? null,
       },
     });
   }
@@ -1312,26 +1346,17 @@ export const getInviteInfo = asyncHandler(
 export const joinByInvite = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const user = req.user!;
-    const { token } = req.params;
+    const token = String(req.params.token ?? "");
+    // Multi-institution: only refuse if already a member of *this* institution.
 
-    if (user.institutionId) throw new AppError(409, "You are already linked to an institution");
+    const invite = await findActiveInvitationByToken(token);
+    if (!invite) throw new AppError(404, "Invalid or revoked invite link");
 
-    const { data: invite, error } = await supabaseAdmin
-      .from("institution_invitations")
-      .select(
-        "id, institution_id, role_specialization, job_position_id, custom_label, institutions(name)"
-      )
-      .eq("token", token)
-      .is("revoked_at", null)
-      .maybeSingle();
-
-    if (error || !invite) throw new AppError(404, "Invalid or revoked invite link");
-
-    const institutionId = invite.institution_id;
+    const institutionId = invite.institution_id as string;
     // Never honour a role an invite may not carry (e.g. legacy OWNER-scoped rows).
-    const rawInviteRole = ((invite as any).role_specialization as string | null) ?? null;
+    const rawInviteRole = (invite.role_specialization as string | null) ?? null;
     const inviteRole = rawInviteRole && INVITABLE_ROLES.includes(rawInviteRole) ? rawInviteRole : null;
-    const inviteJobPositionId = (invite as any).job_position_id ?? null;
+    const inviteJobPositionId = invite.job_position_id ?? null;
 
     // Check not already a member
     const { data: existing } = await supabaseAdmin
@@ -1343,11 +1368,11 @@ export const joinByInvite = asyncHandler(
 
     const memberFields = {
       // ADMIN invites must land with the ADMIN status (manager checks read it).
-      status: statusForRole(inviteRole || "MEMBER"),
+      status: statusForRole(inviteRole || "HR_LEAD"),
       // Canonical (no-role) invites default the member to MEMBER. Without this the
       // column stays null and role resolution falls back to the status "ACTIVE",
       // which is not a valid RBAC rank. Role-scoped invites keep their role.
-      role_specialization: inviteRole || "MEMBER",
+      role_specialization: inviteRole || "HR_LEAD",
       ...(inviteJobPositionId ? { job_position_id: inviteJobPositionId } : {}),
     };
 
@@ -1373,13 +1398,10 @@ export const joinByInvite = asyncHandler(
       if (memberInsertError) throw new AppError(500, "Failed to join institution");
     }
 
-    // Sync profile
-    await supabaseAdmin
-      .from("profiles")
-      .update({ institution_id: institutionId, role: "HR" })
-      .eq("id", user.id);
+    // Do not overwrite an existing primary institution_id (multi-company safe).
+    await linkProfileIfUnbound(user.id, institutionId);
 
-    // Sync JWT claims
+    // Sync JWT claims to the newly joined workspace as active.
     await supabaseAdmin.auth.admin.updateUserById(user.id, {
       app_metadata: {
         institution_id: institutionId,
@@ -1390,13 +1412,15 @@ export const joinByInvite = asyncHandler(
 
     clearAuthCache(user.id);
 
-    const inst = Array.isArray(invite.institutions)
-      ? invite.institutions[0]
-      : (invite.institutions as any);
+    const { data: institution } = await supabaseAdmin
+      .from("institutions")
+      .select("name")
+      .eq("id", institutionId)
+      .maybeSingle();
 
     res.status(200).json({
       message: "Successfully joined institution",
-      data: { institutionId, institutionName: inst?.name || "Institution" },
+      data: { institutionId, institutionName: institution?.name || "Institution" },
     });
   }
 );
@@ -1422,14 +1446,7 @@ export const getPermissions = asyncHandler(
       Object.fromEntries(Array.from(expandAliases(new Set(perms))).map((p) => [p, true]));
 
     // Editable built-in roles (OWNER is omitted — always full, never configurable).
-    const EDITABLE_ROLES = [
-      "ADMIN",
-      "HR_LEAD",
-      "STANDARD_HR",
-      "HIRING_MANAGER",
-      "RECRUITER",
-      "MEMBER",
-    ];
+    const EDITABLE_ROLES = ["HR_LEAD"];
     const grouped: Record<string, Record<string, boolean>> = {};
     for (const r of EDITABLE_ROLES) {
       grouped[r] = toPermMap(DEFAULT_PERMISSIONS[r] ?? []);
@@ -1446,10 +1463,7 @@ export const getPermissions = asyncHandler(
     if (!actor) throw new AppError(403, "You are not a member of this institution");
     const actorRank = await rankOf(actor.role, actor.customRoleId, user.institutionId, supabaseAdmin);
     for (const key of Object.keys(grouped)) {
-      const rank = EDITABLE_ROLES.includes(key)
-        ? roleRank(key)
-        : await rankOf("CUSTOM", key, user.institutionId, supabaseAdmin);
-      if (rank >= actorRank) delete grouped[key];
+      if (roleRank(key) >= actorRank) delete grouped[key];
     }
 
     // Return flat object (not wrapped in { data }) so frontend can use it directly
@@ -1468,14 +1482,7 @@ export const updateRolePermissions = asyncHandler(
     await checkPermission(user.id, user.institutionId, "members.roles", supabaseAdmin);
 
     const { role } = req.params as { role: string };
-    const EDITABLE_ROLES = [
-      "ADMIN",
-      "HR_LEAD",
-      "STANDARD_HR",
-      "HIRING_MANAGER",
-      "RECRUITER",
-      "MEMBER",
-    ];
+    const EDITABLE_ROLES = ["HR_LEAD"];
     if (!EDITABLE_ROLES.includes(role)) {
       throw new AppError(
         400,
@@ -1518,205 +1525,32 @@ export const updateRolePermissions = asyncHandler(
   }
 );
 
-// ─── Custom roles (CRUD) ──────────────────────────────────────────────────────
-// A custom role is a named, reusable role whose permissions live in
-// institution_role_permissions keyed by the custom role id (text).
+// ─── Custom roles — REMOVED ───────────────────────────────────────────────────
+// Aptely only keeps Super-admin, Owner, HR and Candidate. Custom roles can no longer be
+// created or edited. Listing returns an empty array so older clients degrade gracefully, and
+// deletion stays available so leftover rows can be cleaned up (members fall back to HR).
+
+const CUSTOM_ROLES_REMOVED =
+  "Custom roles are no longer supported. Available roles: Owner and HR.";
 
 // GET /institution/custom-roles
 export const getCustomRoles = asyncHandler(
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const institutionId = resolveInstitutionId(req);
-    if (!institutionId) throw new AppError(403, "You are not linked to any institution");
-
-    const { data: roles, error } = await supabaseAdmin
-      .from("institution_custom_roles")
-      .select("id, name, rank, created_at")
-      .eq("institution_id", institutionId)
-      .order("created_at", { ascending: true });
-    if (error) throw new AppError(500, "Failed to load custom roles");
-
-    const roleIds = (roles ?? []).map((r) => r.id as string);
-
-    // Permissions granted to each custom role.
-    const permsByRole: Record<string, string[]> = {};
-    // Member count per custom role.
-    const countByRole: Record<string, number> = {};
-    if (roleIds.length > 0) {
-      const [{ data: perms }, { data: mem }] = await Promise.all([
-        supabaseAdmin
-          .from("institution_role_permissions")
-          .select("role, permission, granted")
-          .eq("institution_id", institutionId)
-          .in("role", roleIds),
-        supabaseAdmin
-          .from("institution_members")
-          .select("custom_role_id")
-          .eq("institution_id", institutionId)
-          .in("custom_role_id", roleIds),
-      ]);
-      for (const p of perms ?? []) {
-        if (!p.granted) continue;
-        (permsByRole[p.role as string] ??= []).push(p.permission as string);
-      }
-      for (const m of mem ?? []) {
-        const cid = m.custom_role_id as string | null;
-        if (cid) countByRole[cid] = (countByRole[cid] ?? 0) + 1;
-      }
-    }
-
-    res.status(200).json({
-      data: (roles ?? []).map((r) => ({
-        id: r.id,
-        name: r.name,
-        rank: r.rank,
-        created_at: r.created_at,
-        permissions: permsByRole[r.id as string] ?? [],
-        member_count: countByRole[r.id as string] ?? 0,
-      })),
-    });
+  async (_req: AuthenticatedRequest, res: Response): Promise<void> => {
+    res.status(200).json({ data: [] });
   }
 );
 
-// POST /institution/custom-roles  { name, rank?, permissions?: string[] }
+// POST /institution/custom-roles → 410 Gone
 export const createCustomRole = asyncHandler(
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const institutionId = resolveInstitutionId(req);
-    if (!institutionId) throw new AppError(403, "You are not linked to any institution");
-    const { name, rank, permissions } = req.body as {
-      name: string;
-      rank?: number;
-      permissions?: string[];
-    };
-
-    // Default rank = 15 (just above MEMBER). Range enforced by DB CHECK (1..99).
-    const reqRank = typeof rank === "number" ? rank : 15;
-    // Rank guard: actor cannot create a role at or above their own rank.
-    const actor = await getEffectiveRole(req.user!.id, institutionId, supabaseAdmin);
-    if (!actor) throw new AppError(403, "You are not a member of this institution");
-    const actorRank = await rankOf(actor.role, actor.customRoleId, institutionId, supabaseAdmin);
-    if (actorRank <= reqRank) {
-      throw new AppError(403, "You cannot create a custom role at or above your own rank");
-    }
-
-    const { data: role, error } = await supabaseAdmin
-      .from("institution_custom_roles")
-      .insert({ institution_id: institutionId, name: name.trim(), rank: reqRank })
-      .select("id, name, rank, created_at")
-      .single();
-    if (error) {
-      if ((error as { code?: string }).code === "23505") {
-        throw new AppError(409, "A role with this name already exists");
-      }
-      throw new AppError(500, "Failed to create custom role");
-    }
-
-    const validPerms = (permissions ?? []).filter((p) =>
-      (ALL_PERMISSIONS as readonly string[]).includes(p)
-    );
-    if (validPerms.length > 0) {
-      const rows = validPerms.map((p) => ({
-        institution_id: institutionId,
-        role: role.id,
-        permission: p,
-        granted: true,
-        updated_at: new Date().toISOString(),
-      }));
-      const { error: pe } = await supabaseAdmin
-        .from("institution_role_permissions")
-        .upsert(rows, { onConflict: "institution_id,role,permission" });
-      if (pe) throw new AppError(500, "Role created but saving permissions failed");
-    }
-
-    res.status(201).json({
-      data: {
-        id: role.id,
-        name: role.name,
-        rank: role.rank,
-        created_at: role.created_at,
-        permissions: validPerms,
-        member_count: 0,
-      },
-    });
+  async (_req: AuthenticatedRequest, _res: Response): Promise<void> => {
+    throw new AppError(410, CUSTOM_ROLES_REMOVED);
   }
 );
 
-// PATCH /institution/custom-roles/:id  { name?, rank?, permissions?: string[] }
+// PATCH /institution/custom-roles/:id → 410 Gone
 export const updateCustomRole = asyncHandler(
-  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const institutionId = resolveInstitutionId(req);
-    if (!institutionId) throw new AppError(403, "You are not linked to any institution");
-    const { id } = req.params as { id: string };
-    const { name, rank, permissions } = req.body as {
-      name?: string;
-      rank?: number;
-      permissions?: string[];
-    };
-
-    const { data: existing } = await supabaseAdmin
-      .from("institution_custom_roles")
-      .select("id, rank")
-      .eq("id", id)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
-    if (!existing) throw new AppError(404, "Custom role not found");
-
-    // Rank guard: actor cannot manage a role at or above their own rank,
-    // and cannot raise a role to ≥ their own rank.
-    const actor = await getEffectiveRole(req.user!.id, institutionId, supabaseAdmin);
-    if (!actor) throw new AppError(403, "You are not a member of this institution");
-    const actorRank = await rankOf(actor.role, actor.customRoleId, institutionId, supabaseAdmin);
-    if (actorRank <= (existing.rank as number)) {
-      throw new AppError(403, "You cannot manage a custom role at or above your own rank");
-    }
-    if (typeof rank === "number" && actorRank <= rank) {
-      throw new AppError(403, "You cannot set a rank at or above your own");
-    }
-
-    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (typeof name === "string" && name.trim().length > 0) updates.name = name.trim();
-    if (typeof rank === "number") updates.rank = rank;
-    if (Object.keys(updates).length > 1) {
-      const { error } = await supabaseAdmin
-        .from("institution_custom_roles")
-        .update(updates)
-        .eq("id", id)
-        .eq("institution_id", institutionId);
-      if (error) {
-        if ((error as { code?: string }).code === "23505") {
-          throw new AppError(409, "A role with this name already exists");
-        }
-        throw new AppError(500, "Failed to update the custom role");
-      }
-    }
-
-    if (Array.isArray(permissions)) {
-      // Replace the full permission set: clear then insert the granted ones.
-      const { error: de } = await supabaseAdmin
-        .from("institution_role_permissions")
-        .delete()
-        .eq("institution_id", institutionId)
-        .eq("role", id);
-      if (de) throw new AppError(500, "Failed to update permissions");
-
-      const validPerms = permissions.filter((p) =>
-        (ALL_PERMISSIONS as readonly string[]).includes(p)
-      );
-      if (validPerms.length > 0) {
-        const rows = validPerms.map((p) => ({
-          institution_id: institutionId,
-          role: id,
-          permission: p,
-          granted: true,
-          updated_at: new Date().toISOString(),
-        }));
-        const { error: ie } = await supabaseAdmin
-          .from("institution_role_permissions")
-          .upsert(rows, { onConflict: "institution_id,role,permission" });
-        if (ie) throw new AppError(500, "Failed to set permissions");
-      }
-    }
-
-    res.status(200).json({ message: "Custom role updated" });
+  async (_req: AuthenticatedRequest, _res: Response): Promise<void> => {
+    throw new AppError(410, CUSTOM_ROLES_REMOVED);
   }
 );
 
@@ -1754,7 +1588,7 @@ export const deleteCustomRole = asyncHandler(
     await supabaseAdmin
       .from("institution_members")
       .update({
-        role_specialization: "MEMBER",
+        role_specialization: "HR_LEAD",
         custom_role_id: null,
         role_custom_label: null,
       })
@@ -1790,10 +1624,8 @@ export const updateMemberRoleSpecialization = asyncHandler(
     const institutionId = resolveInstitutionId(req);
     if (!institutionId) throw new AppError(403, "You are not linked to any institution");
     const { userId } = req.params as { userId: string };
-    const { roleSpecialization, customRoleId } = req.body as {
-      roleSpecialization: string;
-      customRoleId?: string;
-    };
+    const { roleSpecialization } = req.body as { roleSpecialization: string };
+    const customRoleId: string | null = null;
 
     // Ownership changes go through transfer-ownership (keeps exactly one OWNER).
     if (roleSpecialization === "OWNER") {
@@ -1821,27 +1653,14 @@ export const updateMemberRoleSpecialization = asyncHandler(
       institutionId,
       supabaseAdmin,
       roleSpecialization,
-      customRoleId ?? null
+      customRoleId
     );
 
-    let custom_role_id: string | null = null;
-    let role_custom_label: string | null = null;
-    let status = "ACTIVE";
-
-    if (roleSpecialization === "CUSTOM") {
-      if (!customRoleId) throw new AppError(400, "customRoleId is required for CUSTOM role");
-      const { data: cr } = await supabaseAdmin
-        .from("institution_custom_roles")
-        .select("id, name")
-        .eq("id", customRoleId)
-        .eq("institution_id", institutionId)
-        .maybeSingle();
-      if (!cr) throw new AppError(404, "Custom role not found");
-      custom_role_id = cr.id as string;
-      role_custom_label = cr.name as string;
-    } else if (roleSpecialization === "ADMIN") {
-      status = "ADMIN";
-    }
+    // Only two company roles remain: ADMIN (owner-level) and HR_LEAD (HR). Any custom-role
+    // link is cleared so legacy data cannot leak back in.
+    const custom_role_id: string | null = null;
+    const role_custom_label: string | null = null;
+    let status = roleSpecialization === "ADMIN" ? "ADMIN" : "ACTIVE";
     // A role change must not lift a suspension.
     if (target.status === "SUSPENDED") status = "SUSPENDED";
 
@@ -1902,8 +1721,10 @@ export const getMyMemberships = asyncHandler(
         institution_logo_url: (inst as Record<string, unknown> | undefined)?.["logo_url"] ?? null,
         institution_sector: (inst as Record<string, unknown> | undefined)?.["sector"] ?? null,
         status: m["status"],
-        role_specialization: m["role_specialization"] ?? null,
-        role_custom_label: m["role_custom_label"] ?? null,
+        role_specialization: normalizeRole(
+          (m["role_specialization"] as string | null) ?? (m["status"] as string)
+        ),
+        role_custom_label: null,
         joined_at: m["joined_at"],
       };
     });
@@ -1913,6 +1734,62 @@ export const getMyMemberships = asyncHandler(
         active_institution_id: profile?.last_active_institution_id ?? null,
         personal_workspace: { name: profile?.full_name ?? "Individual" },
         memberships: formatted,
+      },
+    });
+  }
+);
+
+// ─── GET /institution/me/profile ─────────────────────────────────────────────
+// UX persona + effective RBAC snapshot for the active workspace (X-Workspace-Id).
+// Contract for Piste B: persona / roleSpecialization / membershipStatus / rank /
+// permissions / customRoleId. Personal workspace → persona "candidate", empty perms.
+export const getMyProfile = asyncHandler(
+  async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const userId = req.user!.id;
+    const institutionId = resolveInstitutionId(req);
+
+    const emptyProfile = (persona: InstitutionPersona | "candidate" = "candidate") => ({
+      persona,
+      roleSpecialization: null as string | null,
+      membershipStatus: null as string | null,
+      rank: 0,
+      permissions: [] as string[],
+      customRoleId: null as string | null,
+    });
+
+    if (!institutionId) {
+      res.status(200).json({ data: emptyProfile("candidate") });
+      return;
+    }
+
+    const { data: membership } = await supabaseAdmin
+      .from("institution_members")
+      .select("status, role_specialization, custom_role_id")
+      .eq("user_id", userId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+
+    if (!membership) {
+      res.status(200).json({ data: emptyProfile("candidate") });
+      return;
+    }
+
+    const { permissions } = await loadEffectivePermissions(userId, institutionId, supabaseAdmin);
+    // Legacy roles are folded into the product roles (Owner / HR) before leaving the API.
+    const roleKey = normalizeRole(effectiveRoleKey(membership));
+    const roleSpecialization = roleKey;
+    const customRoleId: string | null = null;
+    const rank = roleRank(roleKey);
+    const persona = resolvePersona(roleKey, permissions);
+
+    res.status(200).json({
+      data: {
+        persona,
+        roleSpecialization,
+        membershipStatus: membership.status as string,
+        rank,
+        permissions,
+        customRoleId,
       },
     });
   }
@@ -1959,61 +1836,14 @@ export const getMyPermissions = asyncHandler(
       return;
     }
 
-    const role = (membership.role_specialization as string | null) ?? (membership.status as string);
-
-    // OWNER bypass — return ALL known permissions.
-    if (role === "OWNER") {
-      res.status(200).json({
-        data: {
-          institution_id: institutionId,
-          membership_status: membership.status,
-          role_specialization: membership.role_specialization,
-          role_custom_label: membership.role_custom_label,
-          permissions: ALL_PERMISSIONS,
-        },
-      });
-      return;
-    }
-
-    // Suspended/pending: no permissions.
-    if (membership.status === "SUSPENDED" || membership.status === "PENDING") {
-      res.status(200).json({
-        data: {
-          institution_id: institutionId,
-          membership_status: membership.status,
-          role_specialization: membership.role_specialization,
-          role_custom_label: membership.role_custom_label,
-          permissions: [],
-        },
-      });
-      return;
-    }
-
-    // Custom config in DB takes precedence; otherwise default per role_specialization.
-    // CUSTOM resolves to its custom role id; ACTIVE maps to MEMBER (legacy).
-    const customRoleId = membership.custom_role_id as string | null;
-    const lookupRole =
-      role === "CUSTOM" && customRoleId ? customRoleId : role === "ACTIVE" ? "MEMBER" : role;
-    const { data: customRows } = await supabaseAdmin
-      .from("institution_role_permissions")
-      .select("permission, granted")
-      .eq("institution_id", institutionId)
-      .eq("role", lookupRole);
-
-    // Build the granted set: explicit custom config if present, else role defaults.
-    // expandAliases turns the legacy members.manage umbrella into granular members.*.
-    const grantedSet: Set<string> =
-      customRows && customRows.length > 0
-        ? new Set(customRows.filter((r) => r.granted).map((r) => r.permission as string))
-        : new Set<string>(DEFAULT_PERMISSIONS[role] ?? DEFAULT_PERMISSIONS[lookupRole] ?? []);
-    const permissions: string[] = Array.from(expandAliases(grantedSet));
+    const { permissions } = await loadEffectivePermissions(userId, institutionId, supabaseAdmin);
 
     res.status(200).json({
       data: {
         institution_id: institutionId,
         membership_status: membership.status,
-        role_specialization: membership.role_specialization,
-        role_custom_label: membership.role_custom_label,
+        role_specialization: normalizeRole(effectiveRoleKey(membership)),
+        role_custom_label: null,
         permissions,
       },
     });

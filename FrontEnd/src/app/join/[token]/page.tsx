@@ -23,14 +23,9 @@ interface InviteInfo {
 }
 
 const ROLE_LABELS: Record<string, string> = {
-  OWNER: "Propriétaire",
-  ADMIN: "Administrateur",
-  HR_LEAD: "Responsable RH",
-  HIRING_MANAGER: "Hiring Manager",
-  RECRUITER: "Recruteur",
-  STANDARD_HR: "RH Standard",
-  MEMBER: "Employé",
-  CUSTOM: "Rôle personnalisé",
+  OWNER: "Owner",
+  ADMIN: "Owner",
+  HR_LEAD: "RH",
 };
 
 export default function JoinPage() {

@@ -64,7 +64,7 @@ export function DecisionMaker({
       {recommendation && (
         <div className="bg-[var(--bg-raised)] border border-[var(--border)] rounded-xl px-4 py-3 space-y-1">
           <p className="text-xs text-[var(--text-muted)] uppercase tracking-wide font-semibold">
-            {tr("decisionMaker.recommendation", "Recommandation du recruteur :")}
+            {tr("decisionMaker.recommendation", "Recommandation RH :")}
             {" "}<span className="text-[var(--text-primary)] normal-case tracking-normal font-bold">{recommendation.recommendation}</span>
           </p>
           {recommendation.observations && (

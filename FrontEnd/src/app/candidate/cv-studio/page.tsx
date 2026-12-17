@@ -515,7 +515,7 @@ export default function CvStudioPage() {
                     className="text-xs mt-1"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    PDF, 10 MB max
+                    PDF, {translate("cvStudio.maxSize", "10 Mo max")}
                   </p>
                 </div>
               )}

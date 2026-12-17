@@ -48,7 +48,9 @@ const getBreadcrumbMap = (locale: Locale): Record<string, string[]> => ({
     [ROUTES.company.payroll]: [t(locale, "nav.payroll", "Paie")],
     [ROUTES.company.goals]: [t(locale, "nav.goals", "Goals & OKRs")],
     [ROUTES.candidate.dashboard]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.candidateDashboard", "Mes candidatures")],
+    [ROUTES.candidate.opportunities]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.candidateOpportunities", "Opportunités")],
     [ROUTES.candidate.profile]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.candidateProfile", "Mon profil")],
+    [ROUTES.candidate.cvStudio]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.cvStudio", "CV Studio")],
     [ROUTES.candidate.vault]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.vault", "Coffre")],
     [ROUTES.candidate.messages]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.messages", "Messages")],
     [ROUTES.candidate.offers]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.offers", "Offres")],
@@ -56,9 +58,13 @@ const getBreadcrumbMap = (locale: Locale): Record<string, string[]> => ({
     [ROUTES.candidate.export]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.export", "Partager mon profil")],
     [ROUTES.candidate.prep]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.prep", "Préparation")],
     [ROUTES.candidate.calendar]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.candidateCalendar", "Mon Agenda")],
+    [ROUTES.candidate.settings]: [t(locale, "topbar.role.candidate", "Candidat"), t(locale, "nav.candidateSettings", "Paramètres")],
 });
 
 const SEGMENT_LABELS: Record<string, Record<string, string>> = {
+    candidate:  { fr: "Candidat",     en: "Candidate" },
+    opportunities: { fr: "Opportunités", en: "Opportunities" },
+    "cv-studio": { fr: "CV Studio",   en: "CV Studio" },
     company:    { fr: "Entreprise",   en: "Company" },
     employees:  { fr: "Employés",     en: "Employees" },
     analytics:  { fr: "Analytiques",  en: "Analytics" },
@@ -144,16 +150,13 @@ export default function TopBar({ isMobileOpen, setIsMobileOpen }: TopBarProps) {
         const customLabel = active.membership.role_custom_label;
         if (customLabel) return customLabel;  // custom label for ANY role (incl. OWNER)
         const map: Record<string, string> = {
-            OWNER: translate("perm.role.owner", "Propriétaire"),
-            ADMIN: translate("perm.role.admin", "Administrateur"),
-            HR_LEAD: translate("perm.role.hrLead", "Responsable RH"),
-            STANDARD_HR: translate("perm.role.standardHr", "RH"),
-            HIRING_MANAGER: translate("perm.role.hiringManager", "Manager recruteur"),
-            RECRUITER: translate("perm.role.recruiter", "Recruteur"),
-            MEMBER: translate("perm.role.member", "Membre"),
+            // Only two company roles are exposed: Owner (OWNER + ADMIN) and HR.
+            OWNER: translate("perm.role.owner", "Owner"),
+            ADMIN: translate("perm.role.owner", "Owner"),
+            HR_LEAD: translate("perm.role.hr", "RH"),
         };
         if (rs && map[rs]) return map[rs];
-        return membershipBadge;
+        return membershipBadge === "MEMBER" ? map.HR_LEAD : membershipBadge === null ? null : map.OWNER;
     }, [active, translate, membershipBadge, roleResolved]);
 
     const pathnameWithoutLocale = useMemo(() => removeLocalePrefix(pathname), [pathname]);

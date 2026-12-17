@@ -1,6 +1,7 @@
-import { Router } from "express";
+import { Request, Router } from "express";
+import rateLimit from "express-rate-limit";
 import { authRateLimiter, credentialRateLimiter } from "@/middleware/rateLimiter.middleware";
-import { authGuard } from "@/middleware/auth.middleware";
+import { authGuard, type AuthenticatedRequest } from "@/middleware/auth.middleware";
 import { validate } from "@/middleware/validate.middleware";
 import {
   registerSchema,
@@ -10,6 +11,7 @@ import {
   forgotPasswordSchema,
   resetPasswordSchema,
   deleteMyAccountSchema,
+  changePasswordSchema,
 } from "./auth.schema";
 import {
   register,
@@ -24,8 +26,23 @@ import {
   googleAuthUrl,
   presignAvatarUpload,
   setAvatar,
+  changeMyPassword,
 } from "./auth.controller";
 const router = Router();
+
+// Brute-force guard on the current-password check. Runs after authGuard and is keyed
+// per user: every call reaches the backend from the same Next.js proxy IP.
+const passwordChangeRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => `user:${(req as AuthenticatedRequest).user?.id ?? "unknown"}`,
+  message: {
+    error: "Too many password change attempts, please try again later.",
+  },
+});
 
 router.get("/google", googleAuthUrl);
 
@@ -84,6 +101,22 @@ router.post("/reset-password", authRateLimiter, validate(resetPasswordSchema), r
  */
 router.get("/me", authGuard, getMe);
 router.delete("/me", authGuard, validate(deleteMyAccountSchema), deleteMyAccount);
+
+/**
+ * @route   POST /auth/me/password
+ * @desc    Change the password (current password required); revokes the other sessions
+ * @access  Private — requires valid Bearer access token
+ *
+ * Body: { currentPassword, newPassword }
+ * Returns: { message }
+ */
+router.post(
+  "/me/password",
+  authGuard,
+  passwordChangeRateLimiter,
+  validate(changePasswordSchema),
+  changeMyPassword
+);
 router.post("/avatar/presign", authGuard, presignAvatarUpload);
 router.post("/avatar", authGuard, setAvatar);
 

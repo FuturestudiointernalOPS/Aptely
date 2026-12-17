@@ -6,6 +6,7 @@ import { env } from "./config/env";
 import { startEmailQueueProcessor } from "./services/email.service";
 import { initializeStorageBuckets } from "./services/storage.service";
 import { supabaseAdmin } from "./config/supabase";
+import { checkDatabaseSchema } from "./services/schema-check.service";
 
 const PORT = parseInt(env.PORT, 10);
 
@@ -46,8 +47,31 @@ function startOfferExpiryJob(): void {
   setInterval(() => void runOfferExpiryJob(), 60 * 60 * 1000);
 }
 
+async function runRoleExpiryJob(): Promise<void> {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const { error } = await supabaseAdmin
+    .from("roles")
+    .update({ status: "CLOSED" })
+    .eq("status", "ACTIVE")
+    .not("end_date", "is", null)
+    .lt("end_date", today.toISOString());
+
+  if (error) {
+    process.stderr.write(`[role-expiry] ${error.message}\n`);
+  }
+}
+
+function startRoleExpiryJob(): void {
+  void runRoleExpiryJob();
+  setInterval(() => void runRoleExpiryJob(), 60 * 60 * 1000);
+}
+
 app.listen(PORT, () => {
   process.stdout.write(` Aptely API running on port ${PORT} [${env.NODE_ENV}]\n`);
+
+  // Log columns the code expects but the database lacks (unapplied migrations)
+  void checkDatabaseSchema();
 
   // Start background email queue processor (runs every 5 minutes)
   void startEmailQueueProcessor();
@@ -60,4 +84,7 @@ app.listen(PORT, () => {
 
   // Auto-complete SCHEDULED interviews past their scheduled_at (runs hourly)
   startInterviewExpiryJob();
+
+  // Close ACTIVE roles whose end_date is in the past (runs hourly)
+  startRoleExpiryJob();
 });

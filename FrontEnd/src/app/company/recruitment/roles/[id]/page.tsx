@@ -34,9 +34,11 @@ import {
     Save,
     RefreshCcw,
     Calendar,
+    Rocket,
 } from "lucide-react";
 import Link from "next/link";
-import { getClientLocale, t } from "@/lib/i18n";
+import { publishRoleAction } from "../actions";
+import { getClientLocale, localizePath, t } from "@/lib/i18n";
 import { ROUTES, appInterviewPath, appReportPath, roleFinalizeListPath, candidateInterviewsPath, rolePath, roleWithAppPath } from "@/lib/routes";
 import ApplicationDrawer from "./ApplicationDrawer";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -183,11 +185,12 @@ export default function RoleApplicationsPage() {
 
     // Editable role post sheet
     const [sheetOpen, setSheetOpen] = useState(false);
-    // Editing the job post sheet needs roles.update (STANDARD_HR/RECRUITER can only
-    // view the pipeline); the backend refuses the save otherwise.
+    // Editing the job post sheet needs roles.update; the backend refuses the save otherwise.
     const { hasPermission } = useWorkspace();
     const canEditRole = hasPermission("roles.update");
     const [sheetSaving, setSheetSaving] = useState(false);
+    const [publishing, setPublishing] = useState(false);
+    const [publishError, setPublishError] = useState<string | null>(null);
     const [nameRole, setNameRole] = useState("");
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
@@ -254,6 +257,30 @@ export default function RoleApplicationsPage() {
         loadData();
      
     }, [id]);
+
+    const handlePublish = async () => {
+        if (!role || publishing) return;
+        setPublishError(null);
+        if (role.metadataMissing || !role.title || !role.location || !role.description) {
+            setPublishError(t(locale, "roles.dashboard.publishMissingFields", "Complétez la fiche de poste (titre, description, localisation) avant de publier."));
+            setSheetOpen(true);
+            return;
+        }
+        setPublishing(true);
+        try {
+            const ok = await publishRoleAction(role.roleId);
+            if (!ok) {
+                setPublishError(t(locale, "roles.dashboard.publishFailed", "La publication a échoué. Réessayez."));
+                return;
+            }
+            await loadData();
+            router.refresh();
+        } catch {
+            setPublishError(t(locale, "roles.dashboard.publishFailed", "La publication a échoué. Réessayez."));
+        } finally {
+            setPublishing(false);
+        }
+    };
 
     // Auto-refresh while matching runs. Polls when the evaluation was launched from
     // this page (evaluating) OR when apps are already ANALYSING (evaluation launched
@@ -357,8 +384,15 @@ export default function RoleApplicationsPage() {
     };
 
     const copyRoleLink = () => {
-        if (!role) return;
-        navigator.clipboard.writeText(role.shareLink);
+        if (!role || role.status !== "ACTIVE" || !role.shareLink) return;
+        let urlToCopy = role.shareLink;
+        try {
+            const parsed = new URL(role.shareLink);
+            urlToCopy = `${parsed.origin}${localizePath(parsed.pathname, locale)}${parsed.search}${parsed.hash}`;
+        } catch {
+            urlToCopy = localizePath(role.shareLink, locale);
+        }
+        navigator.clipboard.writeText(urlToCopy);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     };
@@ -595,11 +629,31 @@ export default function RoleApplicationsPage() {
                 </div>
                 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6 relative z-10">
+                    {role.status === "DRAFT" && canEditRole && (
+                        <div className="flex flex-col gap-2 min-w-0">
+                            <button
+                                type="button"
+                                onClick={handlePublish}
+                                disabled={publishing}
+                                className="w-full sm:w-auto px-5 py-3 sm:px-6 sm:py-4 rounded-2xl font-bold flex items-center justify-center gap-2 bg-[var(--accent)] text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+                            >
+                                {publishing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Rocket className="w-5 h-5" />}
+                                {t(locale, "roles.management.publish", "Publish")}
+                            </button>
+                            {publishError && (
+                                <p role="alert" className="text-xs font-medium text-red-400 max-w-xs">{publishError}</p>
+                            )}
+                        </div>
+                    )}
                     <button
                         onClick={copyRoleLink}
-                        className={`w-full sm:w-auto px-5 py-3 sm:px-6 sm:py-4 rounded-2xl font-bold border transition-all flex items-center justify-center gap-2 ${copied
-                            ? 'bg-emerald-400/10 border-emerald-400/30 text-emerald-400'
-                            : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+                        disabled={role.status !== "ACTIVE"}
+                        title={role.status !== "ACTIVE" ? t(locale, "roles.dashboard.publishToShare", "Publiez cette fiche pour activer le lien de candidature") : undefined}
+                        className={`w-full sm:w-auto px-5 py-3 sm:px-6 sm:py-4 rounded-2xl font-bold border transition-all flex items-center justify-center gap-2 ${role.status !== "ACTIVE"
+                            ? 'bg-[var(--bg-raised)] border-[var(--border)] text-[var(--text-muted)] opacity-50 cursor-not-allowed'
+                            : copied
+                                ? 'bg-emerald-400/10 border-emerald-400/30 text-emerald-400'
+                                : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-raised)]'
                         }`}
                     >
                         {copied ? <Check className="w-5 h-5" /> : <LinkIcon className="w-5 h-5" />}
@@ -683,7 +737,10 @@ export default function RoleApplicationsPage() {
                 {sheetOpen && (
                     <div className="border-t border-[var(--border)] p-6 bg-[var(--bg-surface)]">
                         <RoleDnaForm 
-                            initialData={role.roleDna?.fullFormSnapshot || {}}
+                            initialData={{
+                              ...(role.roleDna?.fullFormSnapshot || {}),
+                              showSalaryOnPublicOffer: role.showSalaryOnPublicOffer ?? false,
+                            }}
                             isUpdate={true}
                             submitLabel={t(locale, "roles.dashboard.postSheet.save", "Save Role Description")}
                             onSubmit={async (formData) => {

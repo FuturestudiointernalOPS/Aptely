@@ -27,7 +27,6 @@ import type {
 } from "./offers.schema";
 import {
   OFFER_VALID_TRANSITIONS,
-  resolveOfferActorType,
   assertApplicationInstitution,
   assertOfferInstitution,
   assertOfferAccessByUser,
@@ -548,7 +547,7 @@ export const counterOffer = asyncHandler(
       throw new AppError(422, "Counter-offer is only allowed when offer status is SENT");
     }
 
-    const actorType = resolveOfferActorType(user);
+    const actorType = access.actorType;
 
     const { data: maxRound } = await supabaseAdmin
       .from("offer_counter_history")
@@ -1145,10 +1144,10 @@ export const initOfferSigningChain = asyncHandler(
       throw new AppError(400, "At least one signer required");
     }
 
-    // Idempotent: return existing chain.
+    // Idempotent: return existing chain (never expose signature_token).
     const { data: existing } = await supabaseAdmin
       .from("offer_signing_steps")
-      .select("id, position, signer_type, signer_role, signer_user_id, status, signed_at, signature_token")
+      .select("id, position, signer_type, signer_role, signer_user_id, status, signed_at")
       .eq("offer_id", offerId)
       .order("position", { ascending: true });
 

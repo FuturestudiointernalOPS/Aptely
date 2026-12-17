@@ -363,10 +363,13 @@ async function callAIScoring(
 
 // In-process lock: prevents concurrent runs for the same role causing DB constraint violations
 const activeMatchingJobs = new Set<string>();
+// Applications moved to ANALYSING while a run is in progress are not seen by that run's query.
+const pendingMatchingReruns = new Map<string, "fr" | "en">();
 
 export async function runMatching(roleId: string, maxResults = 10, locale: "fr" | "en" = "fr"): Promise<MatchResult[]> {
   if (activeMatchingJobs.has(roleId)) {
-    console.warn(`[MATCHING] Run already in progress for role ${roleId}, skipping duplicate`);
+    console.warn(`[MATCHING] Run already in progress for role ${roleId}, scheduling a rerun`);
+    pendingMatchingReruns.set(roleId, locale);
     return [];
   }
   activeMatchingJobs.add(roleId);
@@ -374,6 +377,13 @@ export async function runMatching(roleId: string, maxResults = 10, locale: "fr" 
     return await _runMatching(roleId, maxResults, locale);
   } finally {
     activeMatchingJobs.delete(roleId);
+    const rerunLocale = pendingMatchingReruns.get(roleId);
+    if (rerunLocale) {
+      pendingMatchingReruns.delete(roleId);
+      runMatching(roleId, maxResults, rerunLocale).catch((err) =>
+        console.error(`[MATCHING] Rerun failed for role ${roleId}:`, err)
+      );
+    }
   }
 }
 
@@ -509,17 +519,8 @@ async function _runMatching(roleId: string, maxResults = 10, locale: "fr" | "en"
         reliabilityIndex: gemini.reliabilityIndex,
       };
 
-      // Update application status and match_score
-      const { error: statusUpdateError } = await supabaseAdmin
-        .from("applications")
-        .update({ status: "FINISHED", match_score: gemini.finalScore })
-        .eq("id", app.id);
-
-      if (statusUpdateError) {
-        console.error(`[matching] Failed to update status for ${app.id}:`, statusUpdateError.message);
-      }
-
       return {
+        rawFinalScore: gemini.finalScore,
         applicationId: app.id,
         candidateId: app.candidate_id,
         candidateName,
@@ -537,39 +538,17 @@ async function _runMatching(roleId: string, maxResults = 10, locale: "fr" | "en"
     } catch (err) {
       console.error(`[matching] Failed to score application ${app.id}:`, err);
 
-      const identity = ((app.dna_snapshot || {}) as any)?.talent_identity || {};
-      const candidateName = profileMap.get(app.candidate_id)?.full_name || identity.name || "Unknown Candidate";
-      const candidateEmail = profileMap.get(app.candidate_id)?.email || identity.email || "Unknown Email";
-
+      // Back to PENDING (no score) so HR can relaunch it with "Évaluer".
       const { error: fallbackUpdateError } = await supabaseAdmin
         .from("applications")
-        .update({ status: "FINISHED", match_score: 0 })
+        .update({ status: "PENDING" })
         .eq("id", app.id);
 
       if (fallbackUpdateError) {
         console.error(`[matching] Failed to update status for ${app.id}:`, fallbackUpdateError.message);
       }
 
-      return {
-        applicationId: app.id,
-        candidateId: app.candidate_id,
-        candidateName,
-        candidateEmail,
-        scores: {
-          roleFit: 0, skillValidity: 0, capabilityStrength: 0,
-          environmentFit: 0, motivationFit: 0, constraintFit: 0,
-          reliabilityIndex: 0, finalScore: 0,
-        },
-        aiExplanation: {
-          strengths: [],
-          gaps: ["Evaluation failed due to malformed data or timeout."],
-          recommendation: "AI Matching failed. Please review the application manually.",
-        },
-        aiConfidence: 0,
-        talentDnaSnapshot: app.dna_snapshot || {},
-        keySelectionFactors: [],
-        rank: 0,
-      };
+      return null;
     }
   });
 
@@ -581,7 +560,7 @@ async function _runMatching(roleId: string, maxResults = 10, locale: "fr" | "en"
   for (let i = 0; i < scoringPromises.length; i += BATCH_SIZE) {
     const batch = scoringPromises.slice(i, i + BATCH_SIZE);
     const results = await Promise.all(batch);
-    scoredCandidates.push(...results);
+    scoredCandidates.push(...results.filter((r) => r !== null));
     if (i + BATCH_SIZE < scoringPromises.length) {
       await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
     }
@@ -595,6 +574,8 @@ async function _runMatching(roleId: string, maxResults = 10, locale: "fr" | "en"
   topCandidates.forEach((c, idx) => {
     c.rank = idx + 1;
   });
+
+  if (topCandidates.length === 0) return [];
 
   // ── Step 8: Upsert match_results + sorted_talents ────────────────────────
   // match_results: scores stored as NUMERIC(4,3) — values 0.000–1.000
@@ -644,6 +625,25 @@ async function _runMatching(roleId: string, maxResults = 10, locale: "fr" | "en"
 
   if (matchInsert.error) {
     console.error("Failed to upsert match_results:", matchInsert.error);
+    const { error: revertError } = await supabaseAdmin
+      .from("applications")
+      .update({ status: "PENDING" })
+      .in("id", topCandidates.map((c) => c.applicationId));
+    if (revertError) {
+      console.error("[matching] Failed to revert applications to PENDING:", revertError.message);
+    }
+  } else {
+    await Promise.all(
+      topCandidates.map(async (c) => {
+        const { error: statusUpdateError } = await supabaseAdmin
+          .from("applications")
+          .update({ status: "FINISHED", match_score: c.rawFinalScore })
+          .eq("id", c.applicationId);
+        if (statusUpdateError) {
+          console.error(`[matching] Failed to update status for ${c.applicationId}:`, statusUpdateError.message);
+        }
+      })
+    );
   }
   if (sortedInsert.error) {
     console.error("Failed to insert sorted_talents:", sortedInsert.error);

@@ -41,9 +41,9 @@ const Navbar: React.FC = () => {
     <>
       <div className="fixed top-0 left-0 right-0 z-[100] px-6 pt-5">
         <motion.nav
-          initial={{ y: -100, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ type: "spring", damping: 22, stiffness: 120 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.25 }}
           className={`container mx-auto max-w-6xl rounded-2xl px-5 py-3 flex items-center justify-between transition-all duration-300 ${
             scrolled
               ? "bg-[var(--bg-surface)] border border-[var(--border)] shadow-lg shadow-black/10"

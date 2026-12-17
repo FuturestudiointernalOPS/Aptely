@@ -17,16 +17,11 @@ export type WorkspaceMembership = {
   institution_logo_url: string | null;
   institution_sector: string | null;
   status: "OWNER" | "ADMIN" | "ACTIVE" | "PENDING" | "SUSPENDED";
-  role_specialization:
-    | "OWNER"
-    | "ADMIN"
-    | "HR_LEAD"
-    | "HIRING_MANAGER"
-    | "RECRUITER"
-    | "STANDARD_HR"
-    | "MEMBER"
-    | "CUSTOM"
-    | null;
+  /**
+   * Company roles: OWNER and ADMIN are both shown as "Owner"; HR_LEAD is shown as "HR".
+   * (The API folds any legacy role into HR_LEAD.)
+   */
+  role_specialization: "OWNER" | "ADMIN" | "HR_LEAD" | null;
   role_custom_label: string | null;
   joined_at: string;
 };
@@ -75,20 +70,20 @@ const ROLE_RANK: Record<string, number> = {
   OWNER: 100,
   ADMIN: 80,
   HR_LEAD: 60,
-  STANDARD_HR: 40,
-  HIRING_MANAGER: 30,
-  RECRUITER: 20,
-  CUSTOM: 15,
-  MEMBER: 10,
-  ACTIVE: 10,
   PENDING: 0,
   SUSPENDED: 0,
 };
 
-/** Rank of a role_specialization or legacy status; unknown keys → CUSTOM tier. */
+/** Fold any stored role into the product roles (everything that is not Owner-level is HR). */
+export function normalizeRole(role?: string | null): "OWNER" | "ADMIN" | "HR_LEAD" | "PENDING" | "SUSPENDED" {
+  if (role === "OWNER" || role === "ADMIN" || role === "PENDING" || role === "SUSPENDED") return role;
+  return "HR_LEAD";
+}
+
+/** Rank of a role_specialization or legacy status; unknown/legacy keys count as HR. */
 export function roleRank(role?: string | null): number {
   if (!role) return 0;
-  return ROLE_RANK[role] ?? ROLE_RANK.CUSTOM;
+  return ROLE_RANK[normalizeRole(role)];
 }
 
 export type ModuleKey = "recruitment" | "hr" | "payroll" | "projects" | "goals";
@@ -156,16 +151,16 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     }
 
     setLoading(true);
-    const { apiFetch } = await import("@/lib/apiHelper");
+    const { apiFetch, isApiSuccess } = await import("@/lib/apiHelper");
 
     // Memberships first (which workspaces I belong to). Retry once — a transient
     // blip during token refresh must not flip the UI to personal/candidate.
     let res = await apiFetch(institutionMembershipsApi, "HR", { method: "GET" });
-    if (!(res && typeof res === "object" && Array.isArray(res.memberships))) {
+    if (!(isApiSuccess(res) && typeof res === "object" && Array.isArray(res.memberships))) {
       await new Promise((r) => setTimeout(r, 400));
       res = await apiFetch(institutionMembershipsApi, "HR", { method: "GET" });
     }
-    if (res && typeof res === "object" && Array.isArray(res.memberships)) {
+    if (isApiSuccess(res) && typeof res === "object" && Array.isArray(res.memberships)) {
       setMemberships(res.memberships);
       if (res.personal_workspace?.name) setPersonalLabel(res.personal_workspace.name);
 
@@ -203,13 +198,13 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       apiFetch(institutionMeModulesApi, "HR", { method: "GET" }),
     ]);
 
-    if (permRes && Array.isArray(permRes.permissions)) {
+    if (isApiSuccess(permRes) && Array.isArray(permRes.permissions)) {
       setPermissions(new Set(permRes.permissions as Permission[]));
     } else {
       setPermissions(new Set());
     }
 
-    if (modulesRes && Array.isArray(modulesRes)) {
+    if (isApiSuccess(modulesRes) && Array.isArray(modulesRes)) {
       setActiveModules(modulesRes as AppModule[]);
     } else {
       // fallback: recruitment always active
@@ -230,7 +225,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
 
     // Persist server-side + refresh permissions for the new workspace.
     if (user) {
-      const { apiFetch } = await import("@/lib/apiHelper");
+      const { apiFetch, isApiSuccess } = await import("@/lib/apiHelper");
       await apiFetch(institutionMeActiveApi, "HR", {
         method: "PATCH",
         body: JSON.stringify({ institution_id: institutionId }),
@@ -240,12 +235,12 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
         apiFetch(institutionMePermissionsApi, "HR", { method: "GET" }),
         apiFetch(institutionMeModulesApi, "HR", { method: "GET" }),
       ]);
-      if (permRes && Array.isArray(permRes.permissions)) {
+      if (isApiSuccess(permRes) && Array.isArray(permRes.permissions)) {
         setPermissions(new Set(permRes.permissions as Permission[]));
       } else {
         setPermissions(new Set());
       }
-      if (modulesRes && Array.isArray(modulesRes)) {
+      if (isApiSuccess(modulesRes) && Array.isArray(modulesRes)) {
         setActiveModules(modulesRes as AppModule[]);
       } else {
         setActiveModules([{ key: "recruitment", label: "Recruitment", is_active: true }]);

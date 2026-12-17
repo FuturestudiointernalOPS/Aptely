@@ -140,22 +140,12 @@ export const getApplicationById = asyncHandler(
         throw new AppError(403, "Access denied");
       }
 
-      // Primary check: req.user.institutionId
-      if (user.institutionId && roleInstitutionId === user.institutionId) {
-        // ok
-      } else {
-        // Fallback: verify membership against the role's institution_id
-        const { data: membership } = await supabaseAdmin
-          .from("institution_members")
-          .select("institution_id, status")
-          .eq("user_id", user.id)
-          .eq("institution_id", roleInstitutionId)
-          .in("status", ["OWNER", "ADMIN", "ACTIVE"])
-          .maybeSingle();
-
-        if (!membership) {
-          throw new AppError(403, "Access denied");
-        }
+      // Require the application's institution to match the active workspace.
+      // Do NOT fall back to bare membership in another institution — that would
+      // let a MEMBER (no applications.view there) read apps via IDOR while
+      // workspace = A. Router already gates applications.view on the workspace.
+      if (!user.institutionId || roleInstitutionId !== user.institutionId) {
+        throw new AppError(403, "Access denied");
       }
     }
 
@@ -455,7 +445,11 @@ export const deleteApplication = asyncHandler(
 
 export const getShareLink = asyncHandler(
   async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const { id } = req.params;
+    const institutionId = req.user!.institutionId;
+    if (!institutionId) throw new AppError(403, "You are not linked to any institution");
+
+    const id = req.params["id"] as string;
+    await assertHROwnership(id, institutionId, supabaseAdmin);
 
     const { data, error } = await supabaseAdmin
       .from("applications")

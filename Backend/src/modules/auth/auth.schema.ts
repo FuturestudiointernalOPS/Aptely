@@ -7,12 +7,14 @@ export const requestOtpSchema = z.object({
 });
 export type RequestOtpInput = z.infer<typeof requestOtpSchema>;
 
+const passwordPolicy = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(72, "Password must not exceed 72 characters");
+
 export const registerSchema = z.object({
   email: z.string().email("Invalid email address"),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(72, "Password must not exceed 72 characters"),
+  password: passwordPolicy,
   fullName: z
     .string()
     .min(2, "Full name must be at least 2 characters")
@@ -64,6 +66,19 @@ export const resetPasswordSchema = z
     path: ["token_hash"],
   });
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
+// ─── Change Password (authenticated) ─────────────────────────────────────────
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required"),
+    newPassword: passwordPolicy,
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: "New password must be different from the current password",
+    path: ["newPassword"],
+  });
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 // ─── Delete My Account ───────────────────────────────────────────────────────
 

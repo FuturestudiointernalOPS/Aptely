@@ -49,7 +49,7 @@ export const updateMemberStatusSchema = z.object({
 });
 
 export const updateMemberRoleSchema = z.object({
-  role: z.enum(["OWNER", "ADMIN", "ACTIVE"]),
+  role: z.enum(["OWNER", "ADMIN", "HR_LEAD"]),
 });
 
 // ─── POST /institution/transfer-ownership ─────────────────────────────────────
@@ -78,18 +78,10 @@ export const updateCustomRoleSchema = z
 
 // ─── PATCH /institution/members/:userId/role-specialization ───────────────────
 
+// Only Owner-level (ADMIN) and HR (HR_LEAD) can be assigned. OWNER is accepted by the schema
+// only so the controller can answer with a clear "use transfer-ownership" message.
 export const updateMemberRoleSpecializationSchema = z.object({
-  roleSpecialization: z.enum([
-    "OWNER",
-    "ADMIN",
-    "HR_LEAD",
-    "HIRING_MANAGER",
-    "RECRUITER",
-    "STANDARD_HR",
-    "MEMBER",
-    "CUSTOM",
-  ]),
-  customRoleId: z.string().uuid("Invalid custom role ID").optional(),
+  roleSpecialization: z.enum(["OWNER", "ADMIN", "HR_LEAD"]),
 });
 
 // ─── GET/PATCH /institution/personal-settings ───────────────────────────────

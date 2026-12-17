@@ -82,7 +82,7 @@ export const initSigningChainSchema = z.object({
   signers: z
     .array(
       z.object({
-        signer_role: z.string().min(1).max(100),  // 'STANDARD_HR' | 'HR_LEAD' | 'OWNER' | 'CANDIDATE' | custom
+        signer_role: z.string().min(1).max(100),  // 'HR_LEAD' | 'OWNER' (legacy roles are folded into HR)
         signer_user_id: z.string().uuid().optional(), // optional pre-assignment
       })
     )

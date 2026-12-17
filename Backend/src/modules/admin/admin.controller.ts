@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { normalizeRole } from "@/middleware/permissions.middleware";
 import { supabaseAdmin } from "@/config/supabase";
 import { AppError } from "@/middleware/error.middleware";
 import { asyncHandler } from "@/utils/helpers";
@@ -12,7 +13,8 @@ import { deriveRoleFieldsFromFullForm } from "@/modules/roles/role-form.mapper";
 /** Membership statuses that count as a working member of an enterprise. */
 const ACTIVE_MEMBER_STATUSES = new Set(["OWNER", "ADMIN", "ACTIVE"]);
 /** Built-in roles that make up the enterprise's HR / recruitment team. */
-const HR_TEAM_ROLES = new Set(["HR_LEAD", "STANDARD_HR", "RECRUITER", "HIRING_MANAGER"]);
+// Only two company roles exist (Owner-level / HR); legacy values are folded by normalizeRole().
+const HR_ROLE = "HR_LEAD";
 
 type ProfileLite = { id: string; email: string | null; full_name: string | null; role: string | null };
 
@@ -153,7 +155,7 @@ export const listUsers = asyncHandler(
         .map((m) => ({
           institution_id: m.institution_id,
           institution_name: instNames.get(m.institution_id as string) ?? null,
-          role_specialization: m.role_specialization ?? null,
+          role_specialization: normalizeRole((m.role_specialization as string | null) ?? (m.status as string)),
           status: m.status,
         })),
     }));
@@ -235,8 +237,8 @@ export const getUserById = asyncHandler(
     const membershipList = memberships.map((m) => ({
       institution_id: m.institution_id,
       institution_name: instNames.get(m.institution_id as string) ?? null,
-      role_specialization: m.role_specialization ?? null,
-      role_custom_label: m.role_custom_label ?? null,
+      role_specialization: normalizeRole((m.role_specialization as string | null) ?? (m.status as string)),
+      role_custom_label: null,
       status: m.status,
       joined_at: m.joined_at,
     }));
@@ -654,8 +656,8 @@ export const getInstitutionById = asyncHandler(
         user_id: m.user_id,
         full_name: p?.full_name ?? null,
         email: p?.email ?? null,
-        role_specialization: m.role_specialization ?? null,
-        role_custom_label: m.role_custom_label ?? null,
+        role_specialization: normalizeRole((m.role_specialization as string | null) ?? (m.status as string)),
+        role_custom_label: null,
         status: m.status,
         joined_at: m.joined_at,
       };
@@ -673,7 +675,7 @@ export const getInstitutionById = asyncHandler(
         suspendedMembers: members.filter((m) => m.status === "SUSPENDED").length,
         // Employees = HR employee records (Phase 4 staff module).
         totalEmployees: employeesRes.count ?? 0,
-        hrUsers: activeMembers.filter((m) => HR_TEAM_ROLES.has(m.role_specialization as string)).length,
+        hrUsers: activeMembers.filter((m) => m.role_specialization === HR_ROLE).length,
         jobPostings: roleRows.length,
         openJobPostings: roleRows.filter((r) => r.status === "ACTIVE").length,
         applications: applications.length,

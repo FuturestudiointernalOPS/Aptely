@@ -37,7 +37,30 @@ import multer from "multer";
 
 const router = Router();
 
-const upload = multer({ storage: multer.memoryStorage() });
+const ALLOWED_UPLOAD_MIMES = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/plain",
+  "text/csv",
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+]);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 11 },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_UPLOAD_MIMES.has(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error(`MIME type not allowed: ${file.mimetype}`));
+    }
+  },
+});
 
 // ─── PUBLIC routes ────────────────────────────────────────────────────────
 /**

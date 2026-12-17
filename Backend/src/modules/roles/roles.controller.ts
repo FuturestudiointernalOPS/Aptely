@@ -118,7 +118,10 @@ export const createRole = asyncHandler(
 
     const shareLink = generateShareLink("role");
 
-    const { department_id, hiring_manager_user_id } = body as any;
+    const { department_id, hiring_manager_user_id } = body as CreateRoleInput & {
+      department_id?: string;
+      hiring_manager_user_id?: string;
+    };
 
     // Insert via supabaseAdmin (bypass RLS) — access already gated by checkPermission above,
     // per project convention writes use supabaseAdmin while req.supabaseAdmin stays for RLS-scoped reads.
@@ -130,6 +133,9 @@ export const createRole = asyncHandler(
         status: "DRAFT" as const,
         ...(department_id ? { department_id } : {}),
         ...(hiring_manager_user_id ? { hiring_manager_user_id } : {}),
+        ...(body.show_salary_on_public_offer !== undefined
+          ? { show_salary_on_public_offer: body.show_salary_on_public_offer }
+          : {}),
       })
       .select()
       .single();
@@ -151,9 +157,10 @@ export const createRole = asyncHandler(
     const data = minimalInsert.data as Record<string, unknown>;
 
     if (fullForm) {
+      const { showSalaryOnPublicOffer: _ignored, ...jsonOnly } = fullForm;
       const { error: dnaError } = await supabaseAdmin
         .from("role_dna")
-        .update({ full_form_json: fullForm })
+        .update({ full_form_json: jsonOnly })
         .eq("role_id", data.id as string);
 
       if (dnaError) {
@@ -238,10 +245,19 @@ export const updateRole = asyncHandler(
     const body = req.body as UpdateRoleInput;
     const fullForm = body.fullForm as Record<string, unknown> | undefined;
 
+    if (body.show_salary_on_public_offer !== undefined) {
+      const { error: salaryFlagError } = await supabaseAdmin
+        .from("roles")
+        .update({ show_salary_on_public_offer: body.show_salary_on_public_offer })
+        .eq("id", id);
+      if (salaryFlagError) throw new AppError(500, "Failed to update salary visibility setting");
+    }
+
     if (fullForm) {
+      const { showSalaryOnPublicOffer: _ignored, ...jsonOnly } = fullForm;
       const { error: dnaError } = await supabaseAdmin
         .from("role_dna")
-        .update({ full_form_json: fullForm })
+        .update({ full_form_json: jsonOnly })
         .eq("role_id", id);
 
       if (dnaError) throw new AppError(500, "Failed to update role JSON form");
@@ -362,8 +378,19 @@ export const updateRoleDna = asyncHandler(
 
     const body = req.body as UpdateRoleDnaInput;
 
+    if (body.show_salary_on_public_offer !== undefined) {
+      const { error: salaryFlagError } = await supabaseAdmin
+        .from("roles")
+        .update({ show_salary_on_public_offer: body.show_salary_on_public_offer })
+        .eq("id", id);
+      if (salaryFlagError) throw new AppError(500, "Failed to update salary visibility setting");
+    }
+
     const patch: Record<string, unknown> = { role_id: id };
-    if (body.fullForm !== undefined) patch.full_form_json = body.fullForm;
+    if (body.fullForm !== undefined) {
+      const { showSalaryOnPublicOffer: _ignored, ...jsonOnly } = body.fullForm as Record<string, unknown>;
+      patch.full_form_json = jsonOnly;
+    }
     if ((body as any).department_id !== undefined) (patch as any).department_id = (body as any).department_id;
     if ((body as any).hiring_manager_user_id !== undefined) (patch as any).hiring_manager_user_id = (body as any).hiring_manager_user_id;
 

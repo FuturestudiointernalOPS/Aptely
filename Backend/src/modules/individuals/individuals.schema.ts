@@ -55,3 +55,9 @@ export const upsertIndividualProfileSchema = z.object({
 });
 
 export type UpsertIndividualProfileInput = z.infer<typeof upsertIndividualProfileSchema>;
+
+export const exportSettingsSchema = z.object({
+  include_cv: z.boolean(),
+});
+
+export type ExportSettingsInput = z.infer<typeof exportSettingsSchema>;
